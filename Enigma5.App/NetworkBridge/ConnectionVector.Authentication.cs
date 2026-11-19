@@ -23,7 +23,6 @@ using Enigma5.App.Data;
 using Enigma5.App.Models;
 using Enigma5.App.Hubs.Contracts;
 using Enigma5.App.Models.HubInvocation;
-using Microsoft.AspNetCore.SignalR.Client;
 
 namespace Enigma5.App.NetworkBridge;
 
@@ -60,7 +59,7 @@ public partial class ConnectionVector
                 return await FailAsync(cancellationToken);
             }
 
-            var nonce = await _target.InvokeAsync<InvocationResultDto<string>>(nameof(IEnigmaHub.GenerateToken), cancellationToken);
+            var nonce = await ReservedCallAsync<InvocationResultDto<string>>(_target, nameof(IEnigmaHub.GenerateToken), cancellationToken);
 
             if (!nonce.Success || nonce.Data is null)
             {
@@ -76,10 +75,11 @@ public partial class ConnectionVector
                 return await FailAsync(cancellationToken);
             }
 
-            var authentication = await _target.InvokeAsync<InvocationResultDto<bool>>(
+            var authentication = await ReservedCallAsync<InvocationResultDto<bool>>(
+                _target,
                 nameof(IEnigmaHub.Authenticate),
-                new AuthenticationRequestDto(signature.PublicKey, signature.SignedData),
-                cancellationToken);
+                cancellationToken,
+                new AuthenticationRequestDto(signature.PublicKey, signature.SignedData));
             TargetAuthenticated = authentication.Success && authentication.Data;
 
             if (!TargetAuthenticated)
@@ -155,7 +155,7 @@ public partial class ConnectionVector
         try
         {
             _logger.LogDebug(InvokingMethodOnVector, nameof(RequestTargetVertexAsync), this);
-            var response = await _target.InvokeAsync<InvocationResultDto<Vertex>>(nameof(IEnigmaHub.GetLocalVertex), cancellationToken);
+            var response = await ReservedCallAsync<InvocationResultDto<Vertex>>(_target, nameof(IEnigmaHub.GetLocalVertex), cancellationToken);
             var vertex = response.Data;
             if (vertex == null || !response.Success)
             {

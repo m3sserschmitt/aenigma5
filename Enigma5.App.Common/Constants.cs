@@ -18,6 +18,7 @@
     along with Aenigma.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using System.Collections.Immutable;
 using Enigma5.App.Common.Enums;
 
 namespace Enigma5.App.Common;
@@ -76,7 +77,20 @@ public static class Constants
 
     public static readonly TimeSpan SignalRKeepAliveInterval = TimeSpan.FromSeconds(20);
 
-    public static readonly TimeSpan[] SignalRReconnectDelays =
+    // How long one call of the network bridge may take, also starting and stopping a connection (Enigma5.Docs,
+    // Chapter 11). A call that does not end in time fails, so a broken connection ends the bridge's run.
+    public static readonly TimeSpan BridgeCallTimeout = TimeSpan.FromSeconds(90);
+
+    // How many calls the network bridge may have in flight on one connection, the live forwards and the
+    // synchronization together, so that a burst of messages cannot flood the connection (Enigma5.Docs, Chapter 11).
+    public const int BridgeMaxCallsPerConnection = 20;
+
+    // Of those, the places kept for the bridge's own calls (signing in, synchronization), so that live forwards
+    // cannot hold up the synchronization that moves what they leave behind.
+    public const int BridgeReservedCallsPerConnection = 4;
+
+    // Immutable, so that no code can change the delays of every connection.
+    public static readonly ImmutableArray<TimeSpan> SignalRReconnectDelays =
     [
         TimeSpan.FromSeconds(2),
         TimeSpan.FromSeconds(4),

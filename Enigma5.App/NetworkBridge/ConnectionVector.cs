@@ -64,6 +64,17 @@ public partial class ConnectionVector : IDisposable
 
     private readonly HubConnection _target;
 
+    // Free places for calls on each connection (Constants.BridgeMaxCallsPerConnection): those kept for the bridge's
+    // own calls (Constants.BridgeReservedCallsPerConnection, ReservedCallAsync), and the rest for live forwards
+    // (LiveCallAsync).
+    private readonly SemaphoreSlim _sourceReservedSlots;
+
+    private readonly SemaphoreSlim _targetReservedSlots;
+
+    private readonly SemaphoreSlim _sourceLiveSlots;
+
+    private readonly SemaphoreSlim _targetLiveSlots;
+
     private readonly NetworkGraphValidationPolicy _networkGraphValidationPolicy;
 
     private readonly ICertificateManager _certificateManager;
@@ -123,6 +134,10 @@ public partial class ConnectionVector : IDisposable
                 options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
             }
         });
+        _sourceReservedSlots = new SemaphoreSlim(Constants.BridgeReservedCallsPerConnection);
+        _targetReservedSlots = new SemaphoreSlim(Constants.BridgeReservedCallsPerConnection);
+        _sourceLiveSlots = new SemaphoreSlim(Constants.BridgeMaxCallsPerConnection - Constants.BridgeReservedCallsPerConnection);
+        _targetLiveSlots = new SemaphoreSlim(Constants.BridgeMaxCallsPerConnection - Constants.BridgeReservedCallsPerConnection);
         _certificateManager = certificateManager;
         _networkGraphValidationPolicy = networkGraphValidationPolicy;
 
@@ -144,6 +159,10 @@ public partial class ConnectionVector : IDisposable
     {
         _source = reversed ? connectionVector._target : connectionVector._source;
         _target = reversed ? connectionVector._source : connectionVector._target;
+        _sourceReservedSlots = reversed ? connectionVector._targetReservedSlots : connectionVector._sourceReservedSlots;
+        _targetReservedSlots = reversed ? connectionVector._sourceReservedSlots : connectionVector._targetReservedSlots;
+        _sourceLiveSlots = reversed ? connectionVector._targetLiveSlots : connectionVector._sourceLiveSlots;
+        _targetLiveSlots = reversed ? connectionVector._sourceLiveSlots : connectionVector._targetLiveSlots;
         _sourceHubHost = reversed ? connectionVector._targetHubHost : connectionVector._sourceHubHost;
         _targetHubHost = reversed ? connectionVector._sourceHubHost : connectionVector._targetHubHost;
         IsReversed = reversed;

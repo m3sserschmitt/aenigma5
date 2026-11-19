@@ -35,11 +35,11 @@ public partial class ConnectionVector
 
     // Confirms the messages pulled from the connection up to supId with Cleanup2 only. Cleanup is never used
     // here: on a peer without Cleanup2 it may confirm messages that were not pulled yet.
-    private static async Task<PageConfirmation> ConfirmPageAsync(HubConnection connection, long supId, CancellationToken cancellationToken)
+    private async Task<PageConfirmation> ConfirmPageAsync(HubConnection connection, long supId, CancellationToken cancellationToken)
     {
         try
         {
-            var result = await connection.InvokeAsync<InvocationResultDto<bool>>(nameof(IEnigmaHub.Cleanup2), new CleanupRequestDto(supId), cancellationToken);
+            var result = await ReservedCallAsync<InvocationResultDto<bool>>(connection, nameof(IEnigmaHub.Cleanup2), cancellationToken, new CleanupRequestDto(supId));
             return result.Success ? PageConfirmation.Confirmed : PageConfirmation.Failed;
         }
         catch (HubException ex) when (ex.Message.Contains(HubMethodMissingMessage))
@@ -64,7 +64,7 @@ public partial class ConnectionVector
 
         try
         {
-            var result = await connection.InvokeAsync<InvocationResultDto<bool>>(nameof(IEnigmaHub.Cleanup2), new CleanupRequestDto(supId), cancellationToken);
+            var result = await ReservedCallAsync<InvocationResultDto<bool>>(connection, nameof(IEnigmaHub.Cleanup2), cancellationToken, new CleanupRequestDto(supId));
             return result.Success;
         }
         catch (HubException ex) when (ex.Message.Contains(HubMethodMissingMessage))
@@ -72,7 +72,7 @@ public partial class ConnectionVector
             // Peers running an older version do not have Cleanup2; their Cleanup confirms all pending messages.
             _logger.LogDebug($"Hub of connection vector {{{Constants.Serilog.ConnectionVectorKey}}} has no {nameof(IEnigmaHub.Cleanup2)}; falling back to {nameof(IEnigmaHub.Cleanup)}.", this);
 #pragma warning disable CS0618 // Cleanup is obsolete, but it is the only method older peers offer
-            var result = await connection.InvokeAsync<InvocationResultDto<bool>>(nameof(IEnigmaHub.Cleanup), cancellationToken);
+            var result = await ReservedCallAsync<InvocationResultDto<bool>>(connection, nameof(IEnigmaHub.Cleanup), cancellationToken);
 #pragma warning restore CS0618
             return result.Success;
         }
@@ -90,7 +90,8 @@ public partial class ConnectionVector
         _logger.LogDebug($"Cleaning up target for connection vector {{{Constants.Serilog.ConnectionVectorKey}}}.", this);
         var result2 = _targetToSourceSynchronized && await CleanupAsync(_target, _targetUnconfirmedUpToId, cancellationToken);
         var result = result1 && result2;
-        if (!result)
+        // As for the synchronization: only a vector that lost a connection is stopped.
+        if (!result && !Connected)
         {
             await StopAsync(cancellationToken);
         }
@@ -116,7 +117,7 @@ public partial class ConnectionVector
             var pendingMessages = new List<PendingMessageDto>();
             do
             {
-                var pullResult = await from.InvokeAsync<InvocationResultDto<List<PendingMessageDto>>>(nameof(IEnigmaHub.Pull2), new PullRequestDto(lastPulledId), cancellationToken);
+                var pullResult = await ReservedCallAsync<InvocationResultDto<List<PendingMessageDto>>>(from, nameof(IEnigmaHub.Pull2), cancellationToken, new PullRequestDto(lastPulledId));
                 if (!pullResult.Success)
                 {
                     _logger.LogError($"Failed to pull pending messages on connection vector {{{Constants.Serilog.ConnectionVectorKey}}}", this);
@@ -125,7 +126,7 @@ public partial class ConnectionVector
                 pendingMessages = pullResult.Data ?? [];
                 foreach (var message in pendingMessages)
                 {
-                    var routeResult = await to.InvokeAsync<InvocationResultDto<bool>>(nameof(IEnigmaHub.RouteMessage), new RoutingRequestDto([message.Content], message.Uuid), cancellationToken);
+                    var routeResult = await ReservedCallAsync<InvocationResultDto<bool>>(to, nameof(IEnigmaHub.RouteMessage), cancellationToken, new RoutingRequestDto([message.Content], message.Uuid));
                     if (!routeResult.Success)
                     {
                         _logger.LogError($"Failed to route pending message on connection vector {{{Constants.Serilog.ConnectionVectorKey}}}", this);
@@ -165,7 +166,10 @@ public partial class ConnectionVector
         _logger.LogDebug($"Syncing target to source pending messages on connection vector {{{Constants.Serilog.ConnectionVectorKey}}}.", this);
         (_targetToSourceSynchronized, _targetUnconfirmedUpToId) = await SyncMessagesAsync(_target, _source, cancellationToken);
         var result = _sourceToTargetSynchronized && _targetToSourceSynchronized;
-        if (!result)
+        // A synchronization that failed on a slow but working link (a call ran out of time) leaves the vector as it
+        // is: what is still pending is moved by the next synchronization. Only a vector that lost a connection is
+        // stopped, so that the bridge replaces it.
+        if (!result && !Connected)
         {
             await StopAsync(cancellationToken);
         }

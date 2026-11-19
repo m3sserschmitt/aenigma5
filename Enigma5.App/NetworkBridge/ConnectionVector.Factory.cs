@@ -52,7 +52,7 @@ public partial class ConnectionVector
         var connection = new HubConnectionBuilder().WithUrl(
         $"{baseUrl.Trim('/')}/{Constants.OnionRoutingEndpoint}",
         options => httpOptions(options))
-        .WithAutomaticReconnect(Constants.SignalRReconnectDelays)
+        .WithAutomaticReconnect([.. Constants.SignalRReconnectDelays])
         .WithKeepAliveInterval(Constants.SignalRKeepAliveInterval)
         .WithServerTimeout(Constants.SignalRServerTimeoutInterval)
         .WithStatefulReconnect()

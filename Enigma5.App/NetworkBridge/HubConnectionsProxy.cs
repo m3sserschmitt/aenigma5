@@ -173,6 +173,10 @@ public class HubConnectionsProxy(
     public async Task<bool> TriggerBroadcastAsync(CancellationToken cancellationToken = default)
     {
         HubConnection? localHubConnection = null;
+        // One time limit for connecting, signing in and calling, so that the bridge's run cannot hang here.
+        using var timeLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeLimit.CancelAfter(Common.Constants.BridgeCallTimeout);
+        cancellationToken = timeLimit.Token;
         try
         {
             _logger.LogDebug($"Invoking {{{Common.Constants.Serilog.HubConnectionsProxyMethodNameKey}}}...", nameof(TriggerBroadcastAsync));
@@ -199,8 +203,27 @@ public class HubConnectionsProxy(
         {
             if (localHubConnection != null)
             {
-                await localHubConnection.StopAsync(cancellationToken);
+                await CloseAsync(localHubConnection);
             }
+        }
+    }
+
+    // Stops and disposes the short connection to the control endpoint, within its own time limit: the limit of the
+    // call may have passed already.
+    private async Task CloseAsync(HubConnection connection)
+    {
+        try
+        {
+            using var timeLimit = new CancellationTokenSource(Common.Constants.BridgeCallTimeout);
+            await connection.StopAsync(timeLimit.Token);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, $"Error encountered while invoking {{{Common.Constants.Serilog.HubConnectionsProxyMethodNameKey}}}.", nameof(CloseAsync));
+        }
+        finally
+        {
+            await connection.DisposeAsync();
         }
     }
 
@@ -219,7 +242,7 @@ public class HubConnectionsProxy(
         if (!await localHubConnection.AuthenticateAsync(_certificateManager, cancellationToken))
         {
             _logger.LogError("Could not authenticate to local Hub. Aborting...");
-            await localHubConnection.StopAsync(cancellationToken);
+            await CloseAsync(localHubConnection);
             return null;
         }
         return localHubConnection;

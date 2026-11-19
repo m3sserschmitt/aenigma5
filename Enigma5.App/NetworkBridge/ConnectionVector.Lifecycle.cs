@@ -34,7 +34,7 @@ public partial class ConnectionVector
             if (_target.State == HubConnectionState.Disconnected)
             {
                 _logger.LogDebug($"Starting target connection for connection vector {{{Constants.Serilog.ConnectionVectorKey}}}.", this);
-                await _target.StartAsync(cancellationToken);
+                await WithTimeLimitAsync(_target.StartAsync, cancellationToken);
             }
             else
             {
@@ -44,7 +44,7 @@ public partial class ConnectionVector
             if (_source.State == HubConnectionState.Disconnected)
             {
                 _logger.LogDebug($"Starting source connection for connection vector {{{Constants.Serilog.ConnectionVectorKey}}}.", this);
-                await _source.StartAsync(cancellationToken);
+                await WithTimeLimitAsync(_source.StartAsync, cancellationToken);
             }
             else
             {
@@ -96,7 +96,7 @@ public partial class ConnectionVector
         {
             if (connection.State != HubConnectionState.Disconnected)
             {
-                await connection.StopAsync(cancellationToken);
+                await WithTimeLimitAsync(connection.StopAsync, cancellationToken);
             }
 
             return true;

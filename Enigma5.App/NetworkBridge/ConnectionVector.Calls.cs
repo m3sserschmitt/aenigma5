@@ -23,7 +23,7 @@ using Microsoft.AspNetCore.SignalR.Client;
 
 namespace Enigma5.App.NetworkBridge;
 
-// Calls on the two connections: the forwarding used by the bridge.
+// Calls on the two connections: the forwarding used by the bridge, and every call within its time limit and slots.
 public partial class ConnectionVector
 {
     public void TargetOn<T>(string method, Func<T, Task> handler)
@@ -38,12 +38,50 @@ public partial class ConnectionVector
     public Task<bool> InvokeSourceAsync(string method, object? data, CancellationToken cancellationToken = default)
     => InvokeAsync(_source, method, data, cancellationToken);
 
+    // Every call of the vector ends within Constants.BridgeCallTimeout, also when its connection hangs, so that a
+    // broken connection ends the bridge's run instead of blocking the bridge's runner.
+    private static async Task WithTimeLimitAsync(Func<CancellationToken, Task> call, CancellationToken cancellationToken)
+    {
+        using var timeLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeLimit.CancelAfter(Constants.BridgeCallTimeout);
+        await call(timeLimit.Token);
+    }
+
+    // A hub method called on one of the two connections by the bridge itself (signing in, synchronization), in one
+    // of the places kept for it (Constants.BridgeReservedCallsPerConnection), so that live forwards cannot hold it up.
+    private Task<TResult> ReservedCallAsync<TResult>(HubConnection connection, string method, CancellationToken cancellationToken, params object?[] arguments)
+    => CallAsync<TResult>(ReferenceEquals(connection, _target) ? _targetReservedSlots : _sourceReservedSlots, connection, method, cancellationToken, arguments);
+
+    // A live forward, in one of the other places of the connection.
+    private Task<TResult> LiveCallAsync<TResult>(HubConnection connection, string method, CancellationToken cancellationToken, params object?[] arguments)
+    => CallAsync<TResult>(ReferenceEquals(connection, _target) ? _targetLiveSlots : _sourceLiveSlots, connection, method, cancellationToken, arguments);
+
+    // Waiting for a free place and the call itself each have Constants.BridgeCallTimeout, so that a call that is
+    // sent always has its whole time for the answer.
+    private static async Task<TResult> CallAsync<TResult>(SemaphoreSlim places, HubConnection connection, string method, CancellationToken cancellationToken, object?[] arguments)
+    {
+        if (!await places.WaitAsync(Constants.BridgeCallTimeout, cancellationToken))
+        {
+            throw new TimeoutException($"No free place for {method} within {Constants.BridgeCallTimeout}.");
+        }
+        try
+        {
+            using var timeLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeLimit.CancelAfter(Constants.BridgeCallTimeout);
+            return await connection.InvokeCoreAsync<TResult>(method, arguments, timeLimit.Token);
+        }
+        finally
+        {
+            places.Release();
+        }
+    }
+
     private async Task<bool> InvokeAsync(HubConnection connection, string method, object? data, CancellationToken cancellationToken = default)
     {
         LogForwarding(connection, method, data);
         try
         {
-            await connection.InvokeAsync(method, data, cancellationToken);
+            await LiveCallAsync<object?>(connection, method, cancellationToken, data);
             return true;
         }
         catch (Exception ex)
