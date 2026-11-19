@@ -47,6 +47,12 @@ public class MarkMessagesAsDeliveredHandler(
             predicate = predicate.And(item => item.Id <= request.SupId);
         }
 
+        // The conditions narrow each other: an empty list of uuids matches no message.
+        if (request.Uuids is { } uuids)
+        {
+            predicate = predicate.And(item => uuids.Contains(item.Uuid));
+        }
+
         return CommandResult.CreateResultSuccess(await _dbWriter.MarkMessagesAsDeliveredAsync(predicate, cancellationToken));
     }
 }

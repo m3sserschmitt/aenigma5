@@ -23,9 +23,13 @@ using MediatR;
 
 namespace Enigma5.App.Resources.Commands;
 
-public class MarkMessagesAsDeliveredCommand(string? destination, long? supId): IRequest<CommandResult<int>>
+// Marks the pending messages of a destination as delivered, in one database call: all of them, or only those up to
+// SupId and/or with one of the Uuids (an empty list matches none).
+public class MarkMessagesAsDeliveredCommand(string? destination, long? supId, IReadOnlyCollection<string>? uuids = null): IRequest<CommandResult<int>>
 {
     public string? Destination { get; private set; } = destination;
 
     public long? SupId { get; private set; } = supId;
+
+    public IReadOnlyCollection<string>? Uuids { get; private set; } = uuids;
 }
