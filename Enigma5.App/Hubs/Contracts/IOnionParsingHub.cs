@@ -18,9 +18,13 @@
     along with Aenigma.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-namespace Enigma5.App.Models.Contracts.Hubs;
+namespace Enigma5.App.Hubs.Contracts;
 
-public interface IOnionRoutingHub
+public interface IOnionParsingHub
 {
-    string? DestinationConnectionId { get; set; }
+    public string? Next { get; set; }
+
+    public byte[]? Content { get; set; }
+
+    public string? Uuid { get; set; }
 }

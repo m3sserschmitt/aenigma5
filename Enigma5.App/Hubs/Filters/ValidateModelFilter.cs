@@ -21,7 +21,7 @@
 using Enigma5.App.Attributes;
 using Enigma5.App.Hubs.Extensions;
 using Enigma5.App.Models.Contracts;
-using Enigma5.App.Models.Contracts.Hubs;
+using Enigma5.App.Hubs.Contracts;
 using Enigma5.App.Models.HubInvocation;
 using Microsoft.AspNetCore.SignalR;
 

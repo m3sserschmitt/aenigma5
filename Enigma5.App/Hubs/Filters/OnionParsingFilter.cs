@@ -26,7 +26,7 @@ using Enigma5.Structures;
 using Enigma5.App.Models;
 using Enigma5.App.Models.HubInvocation;
 using Enigma5.App.Models.Extensions;
-using Enigma5.App.Models.Contracts.Hubs;
+using Enigma5.App.Hubs.Contracts;
 using Enigma5.App.Common.Extensions;
 using Enigma5.App.Resources.Queries;
 using MediatR;

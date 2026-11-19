@@ -19,7 +19,7 @@
 */
 
 using Enigma5.App.Hubs.Extensions;
-using Enigma5.App.Models.Contracts.Hubs;
+using Enigma5.App.Hubs.Contracts;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Enigma5.App.Hubs.Adapters;

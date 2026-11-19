@@ -39,8 +39,8 @@ these. All projects target .NET 10. Table 2.2 lists what each project of the nod
 |---|---|
 | `Enigma5.App.Common` | Shared constants, access to configuration values, string and JSON helpers, QR code creation, and the `SimpleSingleThreadRunner` used to run work one item at a time (Chapter 3). |
 | `Enigma5.Crypto` | .NET wrapper around the native library `libaenigma.so`. It loads the library, declares its functions and offers `SealProvider` for encryption, decryption, signing, signature checking and onion handling. It also computes addresses and hashes, and contains the prebuilt native libraries under `runtimes/`. |
-| `Enigma5.App.Models` | Data objects sent to and received from clients and peers, the rules to validate them, and the hub interfaces (`IEnigmaHub` and related interfaces). |
-| `Enigma5.Security` | Everything about the node's own keys: reading keys, getting the passphrase, creating keys, storing the passphrase in the kernel keyring, and creating signers and decryptors (`CertificateManager`). Also contains the sign-in steps the node uses when it connects to a hub itself. |
+| `Enigma5.App.Models` | Data objects sent to and received from clients and peers, and the rules to validate them. |
+| `Enigma5.Security` | Everything about the node's own keys: reading keys, getting the passphrase, creating keys, storing the passphrase in the kernel keyring, and creating signers and decryptors (`CertificateManager`). |
 | `Enigma5.Structures` | `OnionParser`, which removes one layer of an onion with the node's private key. |
 | `Enigma5.App` | The program itself: web host, SignalR hub, HTTP API, request handlers, database, network graph, network bridge, dashboard and background jobs. |
 
@@ -58,11 +58,9 @@ Enigma5.App.Common
                 └── Enigma5.App        (references all five projects)
 ```
 
-Two of these references need a short explanation. `Enigma5.App.Models` needs `Enigma5.Crypto`
+One of these references needs a short explanation. `Enigma5.App.Models` needs `Enigma5.Crypto`
 because `VertexBroadcastRequestDto` separates the signed data from its signature while it is being
-read. And the package `Microsoft.AspNetCore.SignalR.Client` is referenced directly by
-`Enigma5.Security`, which uses it for the sign-in steps the node runs when it connects to a hub
-itself (Table 2.5).
+read.
 
 ## 2.3 Organization of Enigma5.App
 
@@ -73,11 +71,11 @@ itself (Table 2.5).
 | `App.cs` | Entry point; builds the host. |
 | `StartupConfiguration.cs` | Registers services, builds the request pipeline, maps endpoints and runs startup tasks (Chapter 4). |
 | `Api.cs` | Code behind the HTTP endpoints (Chapter 12). |
-| `Hubs/` | The SignalR hub `RoutingHub`, its filters and adapters, and session management (Chapters 7 and 8). |
+| `Hubs/` | The SignalR hub `RoutingHub`, the interfaces it implements (`Contracts/`), its filters and adapters, and session management (Chapters 7 and 8). |
 | `Attributes/` | Marker attributes that turn hub filters on for single hub methods. |
 | `Resources/` | MediatR commands, queries and handlers, the result type `CommandResult`, and the database writer. |
 | `Data/` | Entity Framework Core context and entities, and the network graph kept in memory (Chapters 10 and 13). |
-| `NetworkBridge/` | Connections to peer nodes (Chapter 11). |
+| `NetworkBridge/` | Connections to peer nodes (Chapter 11). `Extensions/` holds the extension methods for hub connections and connection vectors, among them the sign-in the node runs when it connects to a hub itself. |
 | `UI/` | The Blazor Server dashboard (Chapter 16). |
 | `Hangfire/` | Connects Hangfire background jobs to MediatR (Chapter 17). |
 | `Middlewares/` | The HTTP blacklist middleware (Chapter 14). |
@@ -151,7 +149,7 @@ accept the call without delivering the message a second time (Chapter 9).
 | Package | Project | Used for |
 |---|---|---|
 | ASP.NET Core<br>(SignalR, minimal APIs, Blazor Server, Kestrel) | App | Web host, real-time hub, HTTP API, dashboard |
-| `Microsoft.AspNetCore.SignalR.Client` | Security, App | Outgoing hub connections to peers and to the node itself; signing in on such a connection |
+| `Microsoft.AspNetCore.SignalR.Client` | App | Outgoing hub connections to peers and to the node itself; signing in on such a connection |
 | `Microsoft.EntityFrameworkCore.Sqlite` | App | Database access and migrations |
 | `MediatR` | App | Sending commands and queries to their handlers; logging step |
 | `LinqKit` | App | Building query conditions step by step (`PredicateBuilder`) |

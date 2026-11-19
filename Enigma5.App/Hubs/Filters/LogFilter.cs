@@ -18,7 +18,7 @@
     along with Aenigma.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using Enigma5.App.Models.Contracts.Hubs;
+using Enigma5.App.Models.Contracts;
 using Enigma5.App.Models.HubInvocation;
 using Microsoft.AspNetCore.SignalR;
 

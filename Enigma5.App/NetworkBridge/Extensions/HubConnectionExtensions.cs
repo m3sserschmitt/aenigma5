@@ -19,13 +19,56 @@
 */
 
 using Enigma5.App.Models;
-using Enigma5.App.Models.Contracts.Hubs;
+using Enigma5.App.Hubs.Contracts;
+using Enigma5.App.Models.HubInvocation;
+using Enigma5.Security.Contracts;
 using Microsoft.AspNetCore.SignalR.Client;
 
-namespace Enigma5.App.NetworkBridge;
+namespace Enigma5.App.NetworkBridge.Extensions;
 
-internal static class HubConnectionExtensions
+public static class HubConnectionExtensions
 {
+    public static async Task<bool> AuthenticateAsync(
+        this HubConnection connection,
+        ICertificateManager certificateManager,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var publicKey = await certificateManager.GetPublicKeyAsync();
+            if(string.IsNullOrWhiteSpace(publicKey))
+            {
+                return false;
+            }
+
+            var nonce = await connection.InvokeAsync<InvocationResultDto<string>>(nameof(IEnigmaHub.GenerateToken), cancellationToken);
+
+            if (!nonce.Success || nonce.Data is null)
+            {
+                return false;
+            }
+
+            using var signer = await certificateManager.CreateSignerAsync();
+            var data = signer.Sign(Convert.FromBase64String(nonce.Data));
+
+            if (data is null)
+            {
+                return false;
+            }
+
+            var authentication = await connection.InvokeAsync<InvocationResultDto<bool>>(
+                nameof(IEnigmaHub.Authenticate),
+                new AuthenticationRequestDto(publicKey, Convert.ToBase64String(data)),
+                cancellationToken);
+
+            return authentication.Success && authentication.Data;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private static Task InvokeAsync<T>(HubConnection target, string method, T data)
     {
         try

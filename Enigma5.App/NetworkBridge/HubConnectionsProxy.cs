@@ -21,12 +21,12 @@
 using Enigma5.App.Common.Extensions;
 using Enigma5.App.Data;
 using Enigma5.App.Models;
-using Enigma5.App.Models.Contracts.Hubs;
+using Enigma5.App.Hubs.Contracts;
 using Enigma5.App.Models.HubInvocation;
 using Enigma5.App.Resources.Handlers;
 using Enigma5.App.Resources.Queries;
 using Enigma5.Security.Contracts;
-using Enigma5.Security.Extensions;
+using Enigma5.App.NetworkBridge.Extensions;
 using MediatR;
 using Microsoft.AspNetCore.SignalR.Client;
 

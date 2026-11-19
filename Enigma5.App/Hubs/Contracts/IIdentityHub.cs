@@ -18,11 +18,9 @@
     along with Aenigma.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-namespace Enigma5.App.Models.Contracts.Hubs;
+namespace Enigma5.App.Hubs.Contracts;
 
-public interface IInvocationResult
+public interface IIdentityHub
 {
-    bool Success { get; }
-
-    public HashSet<ErrorDto> Errors { get; }
+    public string? ClientAddress { get; set; }
 }
