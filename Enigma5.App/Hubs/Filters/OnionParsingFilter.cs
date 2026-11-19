@@ -24,6 +24,7 @@ using Enigma5.App.Hubs.Extensions;
 using Enigma5.App.Hubs.Adapters;
 using Enigma5.Structures;
 using Enigma5.App.Models;
+using Enigma5.App.Models.Contracts;
 using Enigma5.App.Models.HubInvocation;
 using Enigma5.App.Models.Extensions;
 using Enigma5.App.Hubs.Contracts;
@@ -45,55 +46,82 @@ public class OnionParsingFilter(OnionParser parser, IMediator commandRouter, ILo
     protected override bool CheckArguments(HubInvocationContext invocationContext)
      => invocationContext.HubMethodArguments.Count == 1 && invocationContext.HubMethodArguments[0] is RoutingRequestDto;
 
+    // Every onion of the request is parsed and passed on, one by one, to the next filter and the hub method, on the
+    // same hub object.
     public override async ValueTask<object?> Handle(HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next)
+    => invocationContext.HubMethodArguments[0] switch
     {
-        var request = invocationContext.MethodInvocationArgument<RoutingRequestDto>(0);
-        if (request != null)
+        RoutingRequestDto request => await HandleRequestAsync(invocationContext, next, request),
+        _ => InvalidInput(invocationContext)
+    };
+
+    // RouteMessage: the answer is the first successful answer of the hub method, or all errors if any onion failed.
+    private async ValueTask<object?> HandleRequestAsync(HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next, RoutingRequestDto request)
+    {
+        object? successResult = null;
+        var errors = new HashSet<ErrorDto>();
+        var payloads = request.Payloads ?? [];
+        var uuid = payloads.Count == 1 ? request.Uuid.NormalizeGuid() : null;
+
+        // Relays (neighbors of this node) route one message per request and must pass its uuid.
+        if (await BreaksRelayRulesAsync(invocationContext, payloads.Count != 1 || uuid is null))
         {
-            object? successResult = null;
-            var errors = new HashSet<ErrorDto>();
-            var payloads = request.Payloads ?? [];
-            var uuid = payloads.Count == 1 ? request.Uuid.NormalizeGuid() : null;
-
-            // Relays (neighbors of this node) route one message per request and must pass its uuid.
-            if (await IsNeighborAsync(new IdentityHubAdapter(invocationContext.Hub).ClientAddress) && (payloads.Count != 1 || uuid is null))
-            {
-                _logger.LogDebug($"Relay routing rules violated by connectionId {{{Common.Constants.Serilog.ConnectionIdKey}}}.", invocationContext.Context.ConnectionId);
-                return ErrorResultDto.Create(InvocationErrors.RELAY_ROUTING_RULES_VIOLATED);
-            }
-
-            foreach (var item in payloads)
-            {
-                if (await _parser.ParseAsync(item!))
-                {
-                    _ = new OnionParsingHubAdapter(invocationContext.Hub)
-                    {
-                        Content = _parser.Content,
-                        Next = _parser.NextAddress,
-                        Uuid = uuid
-                    };
-                    dynamic? nextResult = await next(invocationContext);
-                    var nextErrors = nextResult?.Errors as HashSet<ErrorDto>;
-                    if (nextErrors is not null)
-                    {
-                        errors.AddErrors(nextErrors);
-                    }
-                    successResult ??= (nextResult?.Success ?? false) ? nextResult : null;
-                    _logger.LogDebug($"Onion from connectionId {{{Common.Constants.Serilog.ConnectionIdKey}}} successfully parsed.", invocationContext.Context.ConnectionId);
-                }
-                else
-                {
-                    _logger.LogDebug($"Could not parse onion from connectionId {{{Common.Constants.Serilog.ConnectionIdKey}}}", invocationContext.Context.ConnectionId);
-                    errors.AddError(InvocationErrors.ONION_PARSING_FAILED);
-                }
-            }
-            if(errors.Count == 0 && successResult is null)
-            {
-                errors.AddError(InvocationErrors.INTERNAL_ERROR);
-            }
-            return errors.Count > 0 ? new ErrorResultDto(errors) : successResult;
+            return ErrorResultDto.Create(InvocationErrors.RELAY_ROUTING_RULES_VIOLATED);
         }
 
+        foreach (var payload in payloads)
+        {
+            if (!await TryParseOnionAsync(invocationContext, payload, uuid))
+            {
+                errors.AddError(InvocationErrors.ONION_PARSING_FAILED);
+                continue;
+            }
+            var nextResult = await next(invocationContext) as IInvocationResult;
+            if (nextResult?.Errors is { } nextErrors)
+            {
+                errors.AddErrors(nextErrors);
+            }
+            successResult ??= (nextResult?.Success ?? false) ? nextResult : null;
+            _logger.LogDebug($"Onion from connectionId {{{Common.Constants.Serilog.ConnectionIdKey}}} successfully parsed.", invocationContext.Context.ConnectionId);
+        }
+        if(errors.Count == 0 && successResult is null)
+        {
+            errors.AddError(InvocationErrors.INTERNAL_ERROR);
+        }
+        return errors.Count > 0 ? new ErrorResultDto(errors) : successResult;
+    }
+
+    // Parses one onion and hands its content, next address and uuid to the hub, for the next filter and the hub
+    // method.
+    private async Task<bool> TryParseOnionAsync(HubInvocationContext invocationContext, string? payload, string? uuid)
+    {
+        if (!await _parser.ParseAsync(payload!))
+        {
+            _logger.LogDebug($"Could not parse onion from connectionId {{{Common.Constants.Serilog.ConnectionIdKey}}}", invocationContext.Context.ConnectionId);
+            return false;
+        }
+        _ = new OnionParsingHubAdapter(invocationContext.Hub)
+        {
+            Content = _parser.Content,
+            Next = _parser.NextAddress,
+            Uuid = uuid
+        };
+        return true;
+    }
+
+    // True if the caller is a neighbor of this node (a relay) and the request breaks the rules for relays.
+    private async Task<bool> BreaksRelayRulesAsync(HubInvocationContext invocationContext, bool rulesBroken)
+    {
+        if (!await IsNeighborAsync(new IdentityHubAdapter(invocationContext.Hub).ClientAddress) || !rulesBroken)
+        {
+            return false;
+        }
+        _logger.LogDebug($"Relay routing rules violated by connectionId {{{Common.Constants.Serilog.ConnectionIdKey}}}.", invocationContext.Context.ConnectionId);
+        return true;
+    }
+
+    private ErrorResultDto InvalidInput(HubInvocationContext invocationContext)
+    {
         _logger.LogDebug($"Invalid input data for {{{Common.Constants.Serilog.HubMethodNameKey}}} method {{@{Common.Constants.Serilog.HubMethodArgumentsKey}}}.", invocationContext.HubMethodName, invocationContext.HubMethodArguments);
         return ErrorResultDto.Create(InvocationErrors.INVALID_INVOCATION_DATA);
     }

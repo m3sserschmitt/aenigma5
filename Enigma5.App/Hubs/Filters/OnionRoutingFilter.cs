@@ -33,8 +33,6 @@ public class OnionRoutingFilter(ISessionManager sessionManager, ILogger<OnionRou
 
     private readonly ILogger<OnionRoutingFilter> _logger = logger;
 
-    protected override bool CheckArguments(HubInvocationContext invocationContext) => true;
-
     public override async ValueTask<object?> Handle(HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next)
     {
         var onionParserHub = new OnionParsingHubAdapter(invocationContext.Hub);
@@ -54,10 +52,13 @@ public class OnionRoutingFilter(ISessionManager sessionManager, ILogger<OnionRou
                     onionParserHub.Next,
                     onionRouterHub.DestinationConnectionId,
                     invocationContext.Context.ConnectionId);
-                return await next(invocationContext);
+            }
+            else
+            {
+                _logger.LogDebug($"ConnectionId not found for next address {{{Common.Constants.Serilog.AddressKey}}} for connectionId {{{Common.Constants.Serilog.ConnectionIdKey}}}.", onionParserHub.Next, invocationContext.Context.ConnectionId);
             }
 
-            _logger.LogDebug($"ConnectionId not found for next address {{{Common.Constants.Serilog.AddressKey}}} for connectionId {{{Common.Constants.Serilog.ConnectionIdKey}}}.", onionParserHub.Next, invocationContext.Context.ConnectionId);
+            // Without a connection the onion is only stored, by the hub method.
             return await next(invocationContext);
         }
 

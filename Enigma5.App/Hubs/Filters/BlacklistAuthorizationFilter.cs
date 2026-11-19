@@ -32,8 +32,6 @@ public class BlacklistAuthorizationFilter(IConfiguration configuration, ILogger<
 
     private readonly ILogger<BlacklistAuthorizationFilter> _logger = logger;
 
-    protected override bool CheckArguments(HubInvocationContext invocationContext) => true;
-
     public override async ValueTask<object?> Handle(HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next)
     {
         if (_configuration.IsHubMethodCallAuthorized(invocationContext, _logger))

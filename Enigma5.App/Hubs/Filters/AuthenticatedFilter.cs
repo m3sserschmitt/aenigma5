@@ -36,8 +36,6 @@ public class AuthenticatedFilter(
 
     private readonly ILogger<AuthenticatedFilter> _logger = logger;
 
-    protected override bool CheckArguments(HubInvocationContext invocationContext) => true;
-
     public override async ValueTask<object?> Handle(HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next)
     {
         var address = await _sessionManager.TryGetAddressAsync(invocationContext.Context.ConnectionId);

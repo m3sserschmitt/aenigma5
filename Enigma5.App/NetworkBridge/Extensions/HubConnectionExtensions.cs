@@ -69,19 +69,6 @@ public static class HubConnectionExtensions
         }
     }
 
-    private static Task InvokeAsync<T>(HubConnection target, string method, T data)
-    {
-        try
-        {
-            return target.InvokeAsync(method, data);
-        }
-        catch (Exception)
-        {
-            // TODO: Log this exception!
-            return Task.CompletedTask;
-        }
-    }
-
     public static void Forward<T>(this ConnectionVector connectionVector, string method)
     where T : class
     {
@@ -98,7 +85,6 @@ public static class HubConnectionExtensions
     {
         connection.Forward<VertexBroadcastRequestDto>(nameof(IEnigmaHub.Broadcast));
     }
-
 
     public static async Task<bool> StartAsync(this IEnumerable<ConnectionVector> connections, CancellationToken cancellationToken = default)
     {

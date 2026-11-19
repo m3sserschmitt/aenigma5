@@ -33,20 +33,13 @@ public class ValidateModelFilter(ILogger<ValidateModelFilter> logger) : BaseFilt
 
     // Every call of a method that asks for validation is handled here. A call whose argument is missing,
     // null or not of a kind that can be validated is refused, so that it never reaches the hub method.
-    protected override bool CheckArguments(HubInvocationContext invocationContext) => true;
-
     public override async ValueTask<object?> Handle(HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next)
     {
         var data = invocationContext.MethodInvocationArgument<IValidatable>(0);
 
         if (data is null)
         {
-            _logger.LogDebug(
-                $"Invalid input data for {{{Common.Constants.Serilog.HubMethodNameKey}}} invocation on connectionId {{{Common.Constants.Serilog.ConnectionIdKey}}}; arguments list: {{@{Common.Constants.Serilog.HubMethodArgumentsKey}}}.",
-                invocationContext.HubMethodName,
-                invocationContext.Context.ConnectionId,
-                invocationContext.HubMethodArguments
-                );
+            LogInvalidInput(invocationContext);
             return ErrorResultDto.Create(InvocationErrors.INVALID_INVOCATION_DATA);
         }
 
@@ -54,12 +47,7 @@ public class ValidateModelFilter(ILogger<ValidateModelFilter> logger) : BaseFilt
 
         if (errors.Count != 0)
         {
-            _logger.LogDebug(
-                $"Invalid input data for {{{Common.Constants.Serilog.HubMethodNameKey}}} invocation on connectionId {{{Common.Constants.Serilog.ConnectionIdKey}}}; arguments list: {{@{Common.Constants.Serilog.HubMethodArgumentsKey}}}.",
-                invocationContext.HubMethodName,
-                invocationContext.Context.ConnectionId,
-                invocationContext.HubMethodArguments
-                );
+            LogInvalidInput(invocationContext);
             return new ErrorResultDto(errors);
         }
 
@@ -70,4 +58,12 @@ public class ValidateModelFilter(ILogger<ValidateModelFilter> logger) : BaseFilt
             );
         return await next(invocationContext);
     }
+
+    private void LogInvalidInput(HubInvocationContext invocationContext)
+    => _logger.LogDebug(
+        $"Invalid input data for {{{Common.Constants.Serilog.HubMethodNameKey}}} invocation on connectionId {{{Common.Constants.Serilog.ConnectionIdKey}}}; arguments list: {{@{Common.Constants.Serilog.HubMethodArgumentsKey}}}.",
+        invocationContext.HubMethodName,
+        invocationContext.Context.ConnectionId,
+        invocationContext.HubMethodArguments
+        );
 }

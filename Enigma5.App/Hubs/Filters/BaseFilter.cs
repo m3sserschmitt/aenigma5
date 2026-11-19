@@ -31,7 +31,8 @@ where TMarker : Attribute
     protected virtual bool CheckMarker(HubInvocationContext invocationContext) =>
     Attribute.GetCustomAttribute(invocationContext.HubMethod, typeof(TMarker)) != null;
 
-    protected abstract bool CheckArguments(HubInvocationContext invocationContext);
+    // By default every call of a marked method on a hub of the right type is handled.
+    protected virtual bool CheckArguments(HubInvocationContext invocationContext) => true;
 
     protected virtual bool CheckHubType(HubInvocationContext invocationContext) => invocationContext.Hub is THub;
 
