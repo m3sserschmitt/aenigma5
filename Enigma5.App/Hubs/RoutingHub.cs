@@ -171,6 +171,7 @@ public partial class RoutingHub(
             : Error<bool>(InvocationErrors.BROADCAST_TRIGGERING_FAILED);
     }
 
+    [Obsolete("Use RouteMessage2 instead; Still here for compatibility with previous versions and will be removed in the future;")]
     [ValidateModel]
     [OnionParsing]
     [OnionRouting]
@@ -178,17 +179,8 @@ public partial class RoutingHub(
     [BlacklistAuthorization]
     public async Task<InvocationResultDto<bool>> RouteMessage(RoutingRequestDto request)
     {
-        if (Content is not null)
-        {
-            var result = await CreatePendingMessage();
-            if (DestinationConnectionId != null && result.IsSuccessNotNullResultValue())
-            {
-                await RouteMessage(DestinationConnectionId, Content, result?.Value?.Uuid);
-            }
-            var success = (Uuid == null && result?.Value?.Uuid != null) || (Uuid != null && Uuid == result?.Value?.Uuid);
-            return success ? Ok(true) : Error<bool>(InvocationErrors.ONION_ROUTING_FAILED);
-        }
-        return Error<bool>(InvocationErrors.ONION_ROUTING_FAILED);
+        var (success, _) = await RouteParsedMessageAsync();
+        return success ? Ok(true) : Error<bool>(InvocationErrors.ONION_ROUTING_FAILED);
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)

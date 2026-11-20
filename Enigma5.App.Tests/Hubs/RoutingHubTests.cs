@@ -31,7 +31,7 @@ namespace Enigma5.App.Tests.Hubs;
 
 // The node has key 1. The filters of the hub have tests of their own; here the methods are called directly.
 // These are the methods of RoutingHub.cs; the methods of the second generation are tested in RoutingHub2Tests.
-#pragma warning disable CS0618 // Pull and Cleanup are deprecated, and still served to older clients.
+#pragma warning disable CS0618 // Pull, Cleanup and RouteMessage are deprecated, and still served to older clients.
 public class RoutingHubTests
 {
     private static Task<List<string>> NeighborsOfTheNode(TestNode node)

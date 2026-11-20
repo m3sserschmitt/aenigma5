@@ -45,5 +45,8 @@ public interface IEnigmaHub
 
     Task<InvocationResultDto<bool>> TriggerBroadcast(TriggerBroadcastRequestDto request);
 
+    [Obsolete("Use RouteMessage2 instead; Still here for compatibility with previous versions and will be removed in the future;")]
     Task<InvocationResultDto<bool>> RouteMessage(RoutingRequestDto request);
+
+    Task<InvocationResultDto<List<RoutingResultDto>>> RouteMessage2(RoutingRequest2Dto request);
 }

@@ -50,5 +50,7 @@ public class InvocationErrors
 
     public static readonly string RELAY_ROUTING_RULES_VIOLATED = "Relays must route one message per request, with its uuid.";
 
+    public static readonly string RELAY_UUID_REQUIRED = "Relays must give the uuid of every message.";
+
     public static readonly string INTERNAL_ERROR = "Internal error";
 }

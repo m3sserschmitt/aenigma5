@@ -84,6 +84,9 @@ public sealed class HubClient : IAsyncDisposable
 
     public Task<HubResult<bool>> Route(string? uuid, params string?[] onions) => Invoke<bool>("RouteMessage", new RoutingRequestDto([.. onions], uuid));
 
+    public Task<HubResult<List<RoutingResultDto>>> Route2(params (string? Onion, string? Uuid)[] messages)
+    => Invoke<List<RoutingResultDto>>("RouteMessage2", new RoutingRequest2Dto([.. messages.Select(message => (RoutingMessageDto?)new RoutingMessageDto(message.Onion, message.Uuid))]));
+
     public Task<HubResult<List<PendingMessageDto>>> Pull2(long? afterId = null) => Invoke<List<PendingMessageDto>>("Pull2", new PullRequestDto(afterId));
 
     public ValueTask DisposeAsync() => _connection.DisposeAsync();

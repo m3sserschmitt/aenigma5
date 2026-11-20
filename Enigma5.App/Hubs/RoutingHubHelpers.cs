@@ -18,8 +18,6 @@
     along with Aenigma.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using System.Reflection;
-using Enigma5.App.Attributes;
 using Enigma5.App.Models;
 using Enigma5.App.Models.HubInvocation;
 using Enigma5.App.Resources.Commands;
@@ -59,28 +57,6 @@ public partial class RoutingHub
         }
     }
 
-    private async Task<bool> RouteMessages(string connectionId, List<string?> payloads, string? uuid)
-    {
-        try
-        {
-            var routingMethod = typeof(RoutingHub).GetMethods()
-                    .SingleOrDefault(m => m.GetCustomAttribute<OnionRoutingAttribute>() != null)
-                    ?? throw new Exception($"Type {nameof(RoutingHub)} should contain exactly one method with {nameof(OnionRoutingAttribute)}.");
-
-            return await SendAsync(connectionId, routingMethod.Name, new RoutingRequestDto(payloads, uuid));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, $"Error encountered while calling {{{nameof(HubInvocationContext.HubMethodName)}}} for {{{nameof(Context.ConnectionId)}}}.",
-            nameof(RouteMessage),
-            Context.ConnectionId);
-            return false;
-        }
-    }
-
-    private async Task<bool> RouteMessage(string connectionId, byte[] data, string? uuid)
-    => await RouteMessages(connectionId, [Convert.ToBase64String(data)], uuid);
-
     private async Task<VertexBroadcastRequestDto?> AddNewAdjacencies(List<string> addresses)
     => (await _commandRouter.Send(new UpdateLocalAdjacencyCommand(addresses, true))).Value;
 
@@ -114,6 +90,25 @@ public partial class RoutingHub
 
     private async Task<bool> SendBroadcast(IEnumerable<VertexBroadcastRequestDto> adjacencyLists)
     => (await Task.WhenAll(await GenerateBroadcastTask(adjacencyLists))).All(success => success);
+
+    // Stores the message the filters have parsed for this call and sends it to the next connection, if that one is
+    // here. Returns whether the message was taken, and its uuid: the one stored, or the one given if nothing was
+    // stored.
+    private async Task<(bool Success, string? Uuid)> RouteParsedMessageAsync()
+    {
+        if (Content is null)
+        {
+            return (false, Uuid);
+        }
+        var result = await CreatePendingMessage();
+        if (DestinationConnectionId != null && result.IsSuccessNotNullResultValue())
+        {
+            await SendAsync(DestinationConnectionId, nameof(RouteMessage), new RoutingRequestDto([Convert.ToBase64String(Content)], result!.Value!.Uuid));
+        }
+        var storedUuid = result?.Value?.Uuid;
+        var success = (Uuid == null && storedUuid != null) || (Uuid != null && Uuid == storedUuid);
+        return (success, storedUuid ?? Uuid);
+    }
 
     private async Task<CommandResult<PendingMessageDto>> CreatePendingMessage()
     {

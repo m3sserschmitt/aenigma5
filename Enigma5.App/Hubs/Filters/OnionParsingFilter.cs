@@ -44,13 +44,14 @@ public class OnionParsingFilter(OnionParser parser, IMediator commandRouter, ILo
     private readonly ILogger<OnionParsingFilter> _logger = logger;
 
     protected override bool CheckArguments(HubInvocationContext invocationContext)
-     => invocationContext.HubMethodArguments.Count == 1 && invocationContext.HubMethodArguments[0] is RoutingRequestDto;
+     => invocationContext.HubMethodArguments.Count == 1 && invocationContext.HubMethodArguments[0] is RoutingRequestDto or RoutingRequest2Dto;
 
     // Every onion of the request is parsed and passed on, one by one, to the next filter and the hub method, on the
     // same hub object.
     public override async ValueTask<object?> Handle(HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next)
     => invocationContext.HubMethodArguments[0] switch
     {
+        RoutingRequest2Dto batch => await HandleBatchAsync(invocationContext, next, batch),
         RoutingRequestDto request => await HandleRequestAsync(invocationContext, next, request),
         _ => InvalidInput(invocationContext)
     };
@@ -89,6 +90,38 @@ public class OnionParsingFilter(OnionParser parser, IMediator commandRouter, ILo
             errors.AddError(InvocationErrors.INTERNAL_ERROR);
         }
         return errors.Count > 0 ? new ErrorResultDto(errors) : successResult;
+    }
+
+    // RouteMessage2: every message has its own uuid, also a relay may send several in one request, and the answer
+    // tells for each message whether it was taken. An onion that cannot be parsed fails only its own message.
+    private async ValueTask<object?> HandleBatchAsync(HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object?>> next, RoutingRequest2Dto request)
+    {
+        var messages = (request.Messages ?? []).Select(message => (Payload: message?.Payload, Uuid: message?.Uuid.NormalizeGuid())).ToList();
+
+        // Relays (neighbors of this node) must give the uuid of every message.
+        if (await BreaksRelayRulesAsync(invocationContext, messages.Any(message => message.Uuid is null)))
+        {
+            return ErrorResultDto.Create(InvocationErrors.RELAY_UUID_REQUIRED);
+        }
+
+        var results = new List<RoutingResultDto>();
+        foreach (var (payload, uuid) in messages)
+        {
+            if (!await TryParseOnionAsync(invocationContext, payload, uuid))
+            {
+                results.Add(new RoutingResultDto(uuid, false));
+                continue;
+            }
+            // A later filter (OnionRoutingFilter) or the hub method that refuses the call refuses all of it, with its
+            // own error. Sign-in and validation are checked before this filter runs.
+            var answer = await next(invocationContext);
+            if (answer is not InvocationResultDto<List<RoutingResultDto>> result || !result.Success)
+            {
+                return answer;
+            }
+            results.AddRange(result.Data is { Count: > 0 } answers ? answers : [new RoutingResultDto(uuid, false)]);
+        }
+        return new SuccessResultDto<List<RoutingResultDto>>(results);
     }
 
     // Parses one onion and hands its content, next address and uuid to the hub, for the next filter and the hub

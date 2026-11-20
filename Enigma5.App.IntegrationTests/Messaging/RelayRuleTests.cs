@@ -42,6 +42,33 @@ public class RelayRuleTests(NodeAFixture fixture) : IClassFixture<NodeAFixture>
         Assert.True((await relay.Route(Guid.NewGuid().ToString(), TestOnions.ForClientThroughA1)).Success);
     }
 
+    // With RouteMessage2 a relay may send several messages in one request, each with its own uuid.
+    [Fact]
+    public async Task A_relay_may_send_several_messages_with_their_uuids_in_one_RouteMessage2_request()
+    {
+        await using var relay = await NeighborAsync();
+        var before = _node.Pending(TestKeys.Address3);
+
+        var result = await relay.Route2((TestOnions.ForClientThroughA1, Guid.NewGuid().ToString()), (TestOnions.ForClientThroughA2, Guid.NewGuid().ToString()));
+
+        Assert.True(result.Success, result.Error);
+        Assert.All(result.Data!, answer => Assert.True(answer.Success));
+        Assert.Equal(before + 2, _node.Pending(TestKeys.Address3));
+    }
+
+    [Fact]
+    public async Task A_relay_may_not_leave_out_the_uuid_of_a_message_in_a_RouteMessage2_request()
+    {
+        await using var relay = await NeighborAsync();
+        var before = _node.Pending(TestKeys.Address3);
+
+        var result = await relay.Route2((TestOnions.ForClientThroughA1, Guid.NewGuid().ToString()), (TestOnions.ForClientThroughA2, null));
+
+        Assert.False(result.Success);
+        Assert.Equal("Relays must give the uuid of every message.", result.Error);
+        Assert.Equal(before, _node.Pending(TestKeys.Address3));
+    }
+
     [Fact]
     public async Task A_relay_may_not_send_a_message_without_uuid()
     {
