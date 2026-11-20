@@ -152,12 +152,6 @@ public class HubConnectionsProxy(
         return _connections.StartAuthenticationAsync(cancellationToken);
     }
 
-    public Task<bool> CleanupAsync(CancellationToken cancellationToken = default)
-    {
-        _logger.LogDebug($"Invoking {{{Common.Constants.Serilog.HubConnectionsProxyMethodNameKey}}}...", nameof(CleanupAsync));
-        return _connections.CleanupAsync(cancellationToken);
-    }
-
     public Task<bool> SyncMessagesAsync(CancellationToken cancellationToken = default)
     {
         _logger.LogDebug($"Invoking {{{Common.Constants.Serilog.HubConnectionsProxyMethodNameKey}}}...", nameof(SyncMessagesAsync));

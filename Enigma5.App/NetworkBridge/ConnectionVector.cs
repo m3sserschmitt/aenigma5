@@ -31,18 +31,6 @@ public partial class ConnectionVector : IDisposable
 {
     private bool _disposed;
 
-    private bool _sourceToTargetSynchronized;
-
-    private bool _targetToSourceSynchronized;
-
-    // Highest message id pulled from each side during the last synchronization (null: none).
-    private long? _sourceUnconfirmedUpToId;
-
-    private long? _targetUnconfirmedUpToId;
-
-    // Error text of a SignalR hub when the invoked method does not exist on it.
-    private const string HubMethodMissingMessage = "Method does not exist";
-
     // Log messages written from more than one place.
     private const string InvokingMethodOnVector = $"Invoking {{{Constants.Serilog.ConnectionVectorMethodNameKey}}} on connection vector {{{Constants.Serilog.ConnectionVectorKey}}}.";
 

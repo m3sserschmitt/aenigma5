@@ -71,7 +71,6 @@ public class Bridge(
         result &= await _connections.StartAuthenticationAsync(cancellationToken);
         result &= await _connections.TriggerBroadcastAsync(cancellationToken);
         result &= await _connections.SyncMessagesAsync(cancellationToken);
-        result &= await _connections.CleanupAsync(cancellationToken);
         return result;
     }, _logger);
 

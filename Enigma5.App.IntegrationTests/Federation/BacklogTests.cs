@@ -24,7 +24,8 @@ using Enigma5.Tests.Base;
 namespace Enigma5.App.IntegrationTests.Federation;
 
 // Node A (key 1) holds a backlog of messages for node B (key 2) before B ever connects. Then B starts with
-// A as its peer, and its bridge moves the backlog. A logs at Debug, so that the hub calls of B can be counted.
+// A as its peer, and its bridge moves the backlog. Both log at Debug, so that the hub calls of the bridge can be
+// counted: the calls of B on A, and the calls of B's bridge on B's own hub.
 public class BacklogFixture : IAsyncLifetime
 {
     public const int Messages = 2 * Common.Constants.MessagesPageSize + 5;
@@ -46,7 +47,7 @@ public class BacklogFixture : IAsyncLifetime
         }
         Assert.Equal(Messages, A.Pending(TestKeys.Address2));
 
-        B = await NodeProcess.StartBAsync();
+        B = await NodeProcess.StartBAsync(("Serilog:MinimumLevel:Default", "Debug"));
         B.AddPeer(A);
         await B.RestartAsync();
     }
@@ -104,5 +105,18 @@ public class BacklogTests(BacklogFixture fixture) : IClassFixture<BacklogFixture
             Assert.True(item.index + 1 < calls.Count, $"Nothing was pulled after the confirmation of {item.call.Id}.");
             Assert.Equal(("Pull2", item.call.Id), calls[item.index + 1]);
         });
+    }
+
+    // The bridge routes a whole page in one RouteMessage2 call, not one message per RouteMessage call. On its own hub,
+    // B sees the calls of its bridge; its clients send nothing in this test.
+    [Fact]
+    public async Task The_backlog_is_routed_a_page_per_call()
+    {
+        Assert.True(await BacklogMoved());
+
+        var pages = (BacklogFixture.Messages + Common.Constants.MessagesPageSize - 1) / Common.Constants.MessagesPageSize;
+        var log = _b.Log.Split('\n');
+        Assert.Equal(pages, log.Count(line => line.Contains("Invoking RouteMessage2 for connectionId")));
+        Assert.Equal(0, log.Count(line => line.Contains("Invoking RouteMessage for connectionId")));
     }
 }
