@@ -119,7 +119,11 @@ public partial class ConnectionVector : IDisposable
                     Proxy = new WebProxy(socks5ProxyAddress),
                     UseProxy = true
                 };
-                options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
+                // A WebSocket through the same proxy, so that calls go back to back on one stream; long polling, with
+                // one request per call, only if no WebSocket can be opened.
+                options.WebSocketConfiguration = webSocket => webSocket.Proxy = new WebProxy(socks5ProxyAddress);
+                options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets
+                    | Microsoft.AspNetCore.Http.Connections.HttpTransportType.LongPolling;
             }
         });
         _sourceReservedSlots = new SemaphoreSlim(Constants.BridgeReservedCallsPerConnection);
