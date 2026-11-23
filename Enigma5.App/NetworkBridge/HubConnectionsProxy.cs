@@ -37,6 +37,7 @@ public class HubConnectionsProxy(
     IConfiguration configuration,
     ICertificateManager certificateManager,
     IServiceScopeFactory serviceScopeFactory,
+    ILoggerFactory loggerFactory,
     ILogger<HubConnectionsProxy> logger)
 {
     private readonly IConfiguration _configuration = configuration;
@@ -48,6 +49,9 @@ public class HubConnectionsProxy(
     private readonly IServiceScopeFactory _scopeFactory = serviceScopeFactory;
 
     private readonly ICertificateManager _certificateManager = certificateManager;
+
+    // For the SignalR connections the proxy and its vectors open.
+    private readonly ILoggerFactory _loggerFactory = loggerFactory;
 
     private readonly ILogger<HubConnectionsProxy> _logger = logger;
 
@@ -124,6 +128,7 @@ public class HubConnectionsProxy(
                 _networkGraphValidationPolicy,
                 _certificateManager,
                 _configuration,
+                _loggerFactory,
                 _logger);
 
             foreach (var connection in _connections)
@@ -230,7 +235,7 @@ public class HubConnectionsProxy(
             return null;
         }
 
-        var localHubConnection = ConnectionVector.CreateHubConnection(localAddress);
+        var localHubConnection = ConnectionVector.CreateHubConnection(localAddress, _loggerFactory);
 
         await localHubConnection.StartAsync(cancellationToken);
         if (!await localHubConnection.AuthenticateAsync(_certificateManager, cancellationToken))
@@ -247,7 +252,7 @@ public class HubConnectionsProxy(
         try
         {
             _logger.LogDebug($"Invoking {{{Common.Constants.Serilog.HubConnectionsProxyMethodNameKey}}}...", nameof(ReloadConnections));
-            var newProxy = new HubConnectionsProxy(_networkGraphValidationPolicy, _configuration, _certificateManager, _scopeFactory, _logger);
+            var newProxy = new HubConnectionsProxy(_networkGraphValidationPolicy, _configuration, _certificateManager, _scopeFactory, _loggerFactory, _logger);
             await newProxy.LoadConnectionsAsync(cancellationToken);
 
             var connectionsToBeRemoved = _connections.Except(newProxy._connections).ToList();

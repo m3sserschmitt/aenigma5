@@ -36,6 +36,7 @@ public partial class ConnectionVector
         NetworkGraphValidationPolicy networkGraphValidationPolicy,
         ICertificateManager certificateManager,
         IConfiguration configuration,
+        ILoggerFactory loggerFactory,
         ILogger logger)
     => new(
         sourceHubUrl,
@@ -45,22 +46,27 @@ public partial class ConnectionVector
         networkGraphValidationPolicy,
         certificateManager,
         configuration,
+        loggerFactory,
         logger);
 
-    private static HubConnection CreateHubConnection(string baseUrl, Action<HttpConnectionOptions> httpOptions)
+    private static HubConnection CreateHubConnection(string baseUrl, ILoggerFactory loggerFactory, Action<HttpConnectionOptions> httpOptions)
     {
-        var connection = new HubConnectionBuilder().WithUrl(
+        var builder = new HubConnectionBuilder().WithUrl(
         $"{baseUrl.Trim('/')}/{Constants.OnionRoutingEndpoint}",
         options => httpOptions(options))
         .WithAutomaticReconnect([.. Constants.SignalRReconnectDelays])
         .WithKeepAliveInterval(Constants.SignalRKeepAliveInterval)
-        .WithServerTimeout(Constants.SignalRServerTimeoutInterval)
-        .Build();
+        .WithServerTimeout(Constants.SignalRServerTimeoutInterval);
+        // The client logs through the node's logging, with its levels, so that a transport that fails or falls back
+        // shows in the node's log.
+        builder.Services.AddSingleton(loggerFactory);
+        var connection = builder.Build();
         connection.HandshakeTimeout = Constants.SignalRHandshakeTimeout;
         return connection;
     }
 
-    public static HubConnection CreateHubConnection(string baseUrl) => CreateHubConnection(baseUrl, x => { });
+    public static HubConnection CreateHubConnection(string baseUrl, ILoggerFactory loggerFactory)
+    => CreateHubConnection(baseUrl, loggerFactory, x => { });
 
     public static HashSet<ConnectionVector> CreateConnections(
         string sourceUrl,
@@ -68,8 +74,9 @@ public partial class ConnectionVector
         NetworkGraphValidationPolicy networkGraphValidationPolicy,
         ICertificateManager certificateManager,
         IConfiguration configuration,
+        ILoggerFactory loggerFactory,
         ILogger logger)
     => [.. peers.Where(item => !string.IsNullOrWhiteSpace(item.Host))
-    .Select(item => Create(sourceUrl, item, networkGraphValidationPolicy, certificateManager, configuration, logger))
+    .Select(item => Create(sourceUrl, item, networkGraphValidationPolicy, certificateManager, configuration, loggerFactory, logger))
     ];
 }

@@ -94,16 +94,17 @@ public partial class ConnectionVector : IDisposable
         NetworkGraphValidationPolicy networkGraphValidationPolicy,
         ICertificateManager certificateManager,
         IConfiguration configuration,
+        ILoggerFactory loggerFactory,
         ILogger logger)
     {
-        _source = CreateHubConnection(sourceUrl, options =>
+        _source = CreateHubConnection(sourceUrl, loggerFactory, options =>
         {
             if (!string.IsNullOrWhiteSpace(impersonateServiceAddress))
             {
                 options.Headers.Add(Constants.XImpersonateServiceHeaderKey, impersonateServiceAddress);
             }
         });
-        _target = CreateHubConnection(targetUrl, options =>
+        _target = CreateHubConnection(targetUrl, loggerFactory, options =>
         {
             if (targetUrl.IsValidOnionUrl())
             {

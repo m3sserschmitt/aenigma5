@@ -23,6 +23,7 @@ using Enigma5.App.Models;
 using Enigma5.App.NetworkBridge;
 using Enigma5.Tests.Base;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Enigma5.App.Tests.NetworkBridge;
 
@@ -44,7 +45,7 @@ public class HubConnectionsProxyTests
 
     private static ConnectionVector VectorFor(TestNode node, string host)
     => Assert.Single(ConnectionVector.CreateConnections("http://127.0.0.1:8080", [new PeerDto { Host = host, Address = TestKeys.Address2 }],
-        node.Get<NetworkGraphValidationPolicy>(), node.Key, node.Configuration, new CapturingLogger<HubConnectionsProxyTests>()));
+        node.Get<NetworkGraphValidationPolicy>(), node.Key, node.Configuration, NullLoggerFactory.Instance, new CapturingLogger<HubConnectionsProxyTests>()));
 
     [Fact]
     public async Task Two_vectors_for_the_same_hosts_are_equal_but_not_the_same_object()
