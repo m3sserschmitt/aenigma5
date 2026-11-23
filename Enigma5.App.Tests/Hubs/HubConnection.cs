@@ -20,6 +20,9 @@
 
 using System.Collections.Concurrent;
 using Enigma5.App.Hubs;
+using Enigma5.App.Hubs.Contracts;
+using Enigma5.App.Models;
+using Enigma5.App.Resources.Commands;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Connections.Features;
 using Microsoft.AspNetCore.Http.Features;
@@ -76,7 +79,7 @@ internal sealed class HubConnection : IAsyncDisposable
             return proxy;
         });
 
-        Hub = ActivatorUtilities.CreateInstance<RoutingHub>(_scope.ServiceProvider);
+        Hub = ActivatorUtilities.CreateInstance<RoutingHub>(_scope.ServiceProvider, new RecordingDispatcher(this));
         Hub.Context = caller;
         Hub.Clients = clients;
     }
@@ -94,6 +97,19 @@ internal sealed class HubConnection : IAsyncDisposable
             await Task.Delay(10);
         }
         throw new TimeoutException("The hub did not send anything.");
+    }
+
+    // Messages the hub hands over for delivery are recorded as sent to their connection, at once: the delivery itself
+    // (DeliverMessageHandler) is tested on its own.
+    private sealed class RecordingDispatcher(HubConnection connection) : IMessageDispatcher
+    {
+        public void Dispatch(DeliverMessageCommand command)
+        {
+            connection.Addressed.Enqueue(command.ConnectionId);
+            connection.Sent.Enqueue((command.ConnectionId, nameof(RoutingHub.RouteMessage), new RoutingRequestDto([command.Payload], command.Uuid)));
+        }
+
+        public void Close(string connectionId) { }
     }
 
     public async ValueTask DisposeAsync()

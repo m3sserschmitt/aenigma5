@@ -91,9 +91,8 @@ public partial class RoutingHub
     private async Task<bool> SendBroadcast(IEnumerable<VertexBroadcastRequestDto> adjacencyLists)
     => (await Task.WhenAll(await GenerateBroadcastTask(adjacencyLists))).All(success => success);
 
-    // Stores the message the filters have parsed for this call and sends it to the next connection, if that one is
-    // here. Returns whether the message was taken, and its uuid: the one stored, or the one given if nothing was
-    // stored.
+    // Stores the message the filters have parsed for this call and hands it over for delivery. Returns whether the
+    // message was taken, and its uuid: the one stored, or the one given if nothing was stored.
     private async Task<(bool Success, string? Uuid)> RouteParsedMessageAsync()
     {
         if (Content is null)
@@ -103,7 +102,7 @@ public partial class RoutingHub
         var result = await CreatePendingMessage();
         if (DestinationConnectionId != null && result.IsSuccessNotNullResultValue())
         {
-            await SendAsync(DestinationConnectionId, nameof(RouteMessage), new RoutingRequestDto([Convert.ToBase64String(Content)], result!.Value!.Uuid));
+            _messageDispatcher.Dispatch(new DeliverMessageCommand(DestinationConnectionId, Next!, Convert.ToBase64String(Content), result!.Value!.Uuid!));
         }
         var storedUuid = result?.Value?.Uuid;
         var success = (Uuid == null && storedUuid != null) || (Uuid != null && Uuid == storedUuid);

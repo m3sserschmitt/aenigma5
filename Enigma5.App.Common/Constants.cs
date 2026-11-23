@@ -77,6 +77,10 @@ public static class Constants
 
     public static readonly TimeSpan SignalRKeepAliveInterval = TimeSpan.FromSeconds(20);
 
+    // How long a node waits for a neighbor to answer a message it was given (Enigma5.Docs, Chapter 9), as long as a
+    // connection may stay silent. A message without an answer stays pending for the network bridge.
+    public static readonly TimeSpan MessageDeliveryTimeout = TimeSpan.FromSeconds(90);
+
     // How long one call of the network bridge may take, also starting and stopping a connection (Enigma5.Docs,
     // Chapter 11). A call that does not end in time fails, so a broken connection ends the bridge's run.
     public static readonly TimeSpan BridgeCallTimeout = TimeSpan.FromSeconds(90);
@@ -88,6 +92,15 @@ public static class Constants
     // Of those, the places kept for the bridge's own calls (signing in, synchronization), so that live forwards
     // cannot hold up the synchronization that moves what they leave behind.
     public const int BridgeReservedCallsPerConnection = 4;
+
+    // How many messages may wait to be sent to one connection (MessageDispatcher). A message that finds the queue
+    // full stays pending: the client pulls it, or the bridge synchronization moves it.
+    public const int LiveDeliveryQueueSize = 200;
+
+    // How many pages may be in flight at once to the connection of a neighbor (ConnectionQueue). Each page waits
+    // about one Tor round trip for its answer, so more pages in flight move more messages; it stays well below the
+    // bridge's places for live forwards (BridgeMaxCallsPerConnection - BridgeReservedCallsPerConnection).
+    public const int LiveDeliveryWorkersPerConnection = 4;
 
     // Immutable, so that no code can change the delays of every connection.
     public static readonly ImmutableArray<TimeSpan> SignalRReconnectDelays =
@@ -212,5 +225,7 @@ public static class Constants
         public const string CommandResultKey = "CommandResult";
 
         public const string AddressKey = "Address";
+
+        public const string UuidKey = "Uuid";
     }
 }

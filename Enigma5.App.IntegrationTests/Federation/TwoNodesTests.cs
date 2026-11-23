@@ -92,6 +92,37 @@ public class TwoNodesTests(TwoNodesFixture fixture) : IClassFixture<TwoNodesFixt
         Assert.True(await NodeProcess.Eventually(() => Task.FromResult(!recipient.RoutedMessages.IsEmpty)));
     }
 
+    // The node that held a message marks its copy as delivered as soon as the other node has taken it, so that
+    // the bridge does not send it again. The bridge synchronizes only every five minutes, so a copy marked within
+    // seconds was confirmed by the answer of the other node.
+    private static Task<bool> ConfirmedSoon(NodeProcess node, string uuid) => NodeProcess.Eventually(
+        () => Task.FromResult(node.Count("SELECT COUNT(*) FROM Messages WHERE Uuid = $u AND Sent = 1 AND Content IS NULL", ("$u", uuid)) == 1),
+        seconds: 15);
+
+    [Fact]
+    public async Task A_message_the_connecting_node_forwards_is_confirmed_on_it_by_the_answer_of_the_other_node()
+    {
+        var uuid = Guid.NewGuid().ToString();
+        await using var sender = await HubClient.SignedInAsync(_b.PublicUrl, TestKeys.PrivateKey3);
+
+        Assert.True((await sender.Route(uuid, TestOnions.ForClientThroughBThenA)).Success);
+
+        Assert.True(await ConfirmedSoon(_b, uuid), $"Not confirmed on B. Log of B:{Environment.NewLine}{_b.Log}");
+        Assert.Equal(1, _a.Count("SELECT COUNT(*) FROM Messages WHERE Uuid = $u", ("$u", uuid)));
+    }
+
+    [Fact]
+    public async Task A_message_given_to_the_connecting_node_is_confirmed_on_the_other_node_by_its_answer()
+    {
+        var uuid = Guid.NewGuid().ToString();
+        await using var sender = await HubClient.SignedInAsync(_a.PublicUrl, TestKeys.PrivateKey3);
+
+        Assert.True((await sender.Route(uuid, TestOnions.ForClientThroughAThenB)).Success);
+
+        Assert.True(await ConfirmedSoon(_a, uuid), $"Not confirmed on A. Log of A:{Environment.NewLine}{_a.Log}");
+        Assert.Equal(1, _b.Count("SELECT COUNT(*) FROM Messages WHERE Uuid = $u", ("$u", uuid)));
+    }
+
     [Fact]
     public async Task A_relayed_message_keeps_one_uuid_on_both_nodes()
     {

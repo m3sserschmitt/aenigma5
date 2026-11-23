@@ -19,6 +19,7 @@
 */
 
 using Enigma5.App.Hubs;
+using Enigma5.App.Hubs.Contracts;
 using Enigma5.App.Hubs.Filters;
 using Enigma5.App.Hubs.Sessions;
 using Microsoft.AspNetCore.SignalR;
@@ -76,6 +77,7 @@ public class StartupConfiguration(IConfiguration configuration)
         services.AddSingleton<DashboardUIState>();
         services.AddSingleton<Bridge>();
         services.AddSingleton<HubConnectionsProxy>();
+        services.AddSingleton<IMessageDispatcher, MessageDispatcher>();
         services.AddSingleton<SqlitePragmaInterceptor>();
         services.AddTransient<SimpleSingleThreadRunner>();
         services.AddTransient<OnionParser>();

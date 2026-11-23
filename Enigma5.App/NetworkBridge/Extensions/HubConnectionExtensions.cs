@@ -76,9 +76,15 @@ public static class HubConnectionExtensions
         connectionVector.TargetOn<T>(method, async data => await connectionVector.InvokeSourceAsync(method, data, CancellationToken.None));
     }
 
+    // Pages of messages, which a hub sends to the connection of a neighbor. The answer of the other side, with a
+    // result for each message, is handed back, so that the node that gave the bridge the page learns what was taken
+    // and marks those stored copies as delivered (Enigma5.Docs, Chapter 11).
     public static void ForwardMessageRouting(this ConnectionVector connection)
     {
-        connection.Forward<RoutingRequestDto>(nameof(IEnigmaHub.RouteMessage));
+        connection.SourceOn<RoutingRequest2Dto, InvocationResultDto<List<RoutingResultDto>>>(nameof(IEnigmaHub.RouteMessage2),
+            connection.ForwardPageToTargetAsync);
+        connection.TargetOn<RoutingRequest2Dto, InvocationResultDto<List<RoutingResultDto>>>(nameof(IEnigmaHub.RouteMessage2),
+            connection.ForwardPageToSourceAsync);
     }
 
     public static void ForwardBroadcasts(this ConnectionVector connection)

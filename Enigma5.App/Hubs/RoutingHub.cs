@@ -38,6 +38,7 @@ public partial class RoutingHub(
     ISessionManager sessionManager,
     ICertificateManager certificateManager,
     IMediator commandRouter,
+    IMessageDispatcher messageDispatcher,
     ILogger<RoutingHub> logger) :
     Hub,
     IEnigmaHub,
@@ -50,6 +51,8 @@ public partial class RoutingHub(
     private readonly ICertificateManager _certificateManager = certificateManager;
 
     private readonly IMediator _commandRouter = commandRouter;
+
+    private readonly IMessageDispatcher _messageDispatcher = messageDispatcher;
 
     private readonly ILogger<RoutingHub> _logger = logger;
 
@@ -186,6 +189,8 @@ public partial class RoutingHub(
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         _logger.LogDebug($"ConnectionId {{{Constants.Serilog.ConnectionIdKey}}} disconnected.", Context.ConnectionId);
+        // Messages still waiting for a page stay pending; the bridge synchronization moves them.
+        _messageDispatcher.Close(Context.ConnectionId);
         var removedAddress = await _sessionManager.RemoveAsync(Context.ConnectionId);
         if (removedAddress is null)
         {

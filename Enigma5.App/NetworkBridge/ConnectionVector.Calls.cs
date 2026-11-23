@@ -19,6 +19,10 @@
 */
 
 using Enigma5.App.Common;
+using Enigma5.App.Hubs;
+using Enigma5.App.Hubs.Contracts;
+using Enigma5.App.Models;
+using Enigma5.App.Models.HubInvocation;
 using Microsoft.AspNetCore.SignalR.Client;
 
 namespace Enigma5.App.NetworkBridge;
@@ -30,6 +34,12 @@ public partial class ConnectionVector
     => _target.On(method, handler);
 
     public void SourceOn<T>(string method, Func<T, Task> handler)
+    => _source.On(method, handler);
+
+    public void TargetOn<T, TResult>(string method, Func<T, Task<TResult>> handler)
+    => _target.On(method, handler);
+
+    public void SourceOn<T, TResult>(string method, Func<T, Task<TResult>> handler)
     => _source.On(method, handler);
 
     public Task<bool> InvokeTargetAsync(string method, object? data, CancellationToken cancellationToken = default)
@@ -76,6 +86,22 @@ public partial class ConnectionVector
         }
     }
 
+    // The answer of the other side, or an error result if the call failed.
+    private async Task<InvocationResultDto<T>> InvokeForResultAsync<T>(HubConnection connection, string method, object? data, CancellationToken cancellationToken = default)
+    {
+        LogForwarding(connection, method, data);
+        try
+        {
+            return await LiveCallAsync<InvocationResultDto<T>>(connection, method, cancellationToken, data);
+        }
+        catch (Exception ex)
+        {
+            // Without the data, which can be an onion: Error events are written also on packaged nodes.
+            _logger.LogError(ex, ExceptionInCall, method, this);
+            return ErrorResultDto<T>.Create(default, InvocationErrors.ONION_ROUTING_FAILED);
+        }
+    }
+
     private async Task<bool> InvokeAsync(HubConnection connection, string method, object? data, CancellationToken cancellationToken = default)
     {
         LogForwarding(connection, method, data);
@@ -91,6 +117,14 @@ public partial class ConnectionVector
             return false;
         }
     }
+
+    // A page of messages from one side, forwarded to the other in one RouteMessage2 call. The answer has a result for
+    // each message, so that the node that gave the page marks as delivered only what was taken.
+    public Task<InvocationResultDto<List<RoutingResultDto>>> ForwardPageToTargetAsync(RoutingRequest2Dto page)
+    => InvokeForResultAsync<List<RoutingResultDto>>(_target, nameof(IEnigmaHub.RouteMessage2), page);
+
+    public Task<InvocationResultDto<List<RoutingResultDto>>> ForwardPageToSourceAsync(RoutingRequest2Dto page)
+    => InvokeForResultAsync<List<RoutingResultDto>>(_source, nameof(IEnigmaHub.RouteMessage2), page);
 
     private void LogForwarding(HubConnection connection, string method, object? data)
     {
