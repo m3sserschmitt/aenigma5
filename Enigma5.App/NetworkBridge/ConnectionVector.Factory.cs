@@ -55,7 +55,6 @@ public partial class ConnectionVector
         .WithAutomaticReconnect([.. Constants.SignalRReconnectDelays])
         .WithKeepAliveInterval(Constants.SignalRKeepAliveInterval)
         .WithServerTimeout(Constants.SignalRServerTimeoutInterval)
-        .WithStatefulReconnect()
         .Build();
         connection.HandshakeTimeout = Constants.SignalRHandshakeTimeout;
         return connection;

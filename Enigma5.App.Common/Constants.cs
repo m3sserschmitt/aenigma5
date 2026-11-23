@@ -111,8 +111,6 @@ public static class Constants
         TimeSpan.FromSeconds(16),
     ];
 
-    public const long SignalRStatefulReconnectBufferSize = 1 * 1024 * 1024;
-
     public const long DefaultSharedFileMaxSize = 64 * 1024 * 1024;
 
     public const long DefaultSharedDataMaxSize = 16 * 1024;

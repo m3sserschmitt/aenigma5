@@ -58,7 +58,6 @@ public class StartupConfiguration(IConfiguration configuration)
             options.KeepAliveInterval = Constants.SignalRKeepAliveInterval;
             options.ClientTimeoutInterval = Constants.SignalRClientTimeoutInterval;
             options.HandshakeTimeout = Constants.SignalRHandshakeTimeout;
-            options.StatefulReconnectBufferSize = Constants.SignalRStatefulReconnectBufferSize;
             options.MaximumReceiveMessageSize = Constants.SignalRMaximumReceiveMessageSize;
         })
         .AddHubOptions<RoutingHub>(options =>
@@ -127,10 +126,7 @@ public class StartupConfiguration(IConfiguration configuration)
                 });
             }
 
-            endpoints.MapHub<RoutingHub>(Constants.OnionRoutingEndpoint, options =>
-            {
-                options.AllowStatefulReconnects = true;
-            });
+            endpoints.MapHub<RoutingHub>(Constants.OnionRoutingEndpoint);
 
             endpoints.MapGet(Constants.RootEndpoint, Api.GetInfo)
             .Produces<ServerInfoDto>(StatusCodes.Status200OK, contentType: "application/json")
