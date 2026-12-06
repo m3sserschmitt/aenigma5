@@ -103,20 +103,86 @@ public static class ConfigurationExtensions
         ) ?? false);
     }
 
-    // A blacklist only applies if its endpoint is an absolute URL with an IP address as host (see MatchUrl).
+    // A blacklist only applies if its endpoint is an absolute URL with an IP address as host (see MatchUrl). It must
+    // also cover the node's endpoint on its port: an endpoint the node listens on with more addresses than the
+    // blacklist names is open on the others (Enigma5.Docs, Chapter 14).
     public static void WarnAboutBlacklistsThatNeverMatch(this IConfiguration configuration, ILogger logger)
     {
-        var endpoints = configuration.GetHttpBlacklists().Select(item => (Section: "HttpBlacklists", item.Endpoint))
-            .Concat(configuration.GetHubBlacklists().Select(item => (Section: "HubBlacklists", item.Endpoint)));
+        var nodeEndpoints = configuration.GetSection("Kestrel:EndPoints").GetChildren()
+            .Select(item => item["Url"])
+            .OfType<string>()
+            .Select(url => (Url: url, Binding: ParseNodeEndpoint(url)))
+            .Where(item => item.Binding is not null)
+            .Select(item => (item.Url, Binding: item.Binding!.Value))
+            .ToList();
 
-        foreach (var (section, endpoint) in endpoints)
+        WarnAboutBlacklists("HttpBlacklists", [.. configuration.GetHttpBlacklists().Select(item => item.Endpoint)], nodeEndpoints, logger);
+        WarnAboutBlacklists("HubBlacklists", [.. configuration.GetHubBlacklists().Select(item => item.Endpoint)], nodeEndpoints, logger);
+    }
+
+    private static void WarnAboutBlacklists(string section, List<string?> blacklistEndpoints, List<(string Url, (IPAddress? Address, int Port) Binding)> nodeEndpoints, ILogger logger)
+    {
+        var valid = new List<(string Endpoint, IPAddress Address, int Port)>();
+        foreach (var endpoint in blacklistEndpoints)
         {
-            if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var parsedUrl) || !IPAddress.TryParse(parsedUrl.Host, out _))
+            if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var parsedUrl) || !IPAddress.TryParse(parsedUrl.Host, out var address))
             {
                 logger.LogWarning("The {Section} entry with endpoint {Endpoint} never applies: the endpoint must be an absolute URL with an IP address as host.", section, endpoint);
+                continue;
+            }
+            valid.Add((endpoint!, address, parsedUrl.Port));
+        }
+
+        // Without endpoints in the configuration (for example in tests, or with --urls) there is nothing to compare.
+        if (nodeEndpoints.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var (endpoint, address, port) in valid)
+        {
+            var onPort = nodeEndpoints.Where(item => item.Binding.Port == port).ToList();
+            if (onPort.Count == 0)
+            {
+                logger.LogWarning("The {Section} entry with endpoint {Endpoint} never applies: the node has no endpoint on port {Port}.", section, endpoint, port);
+                continue;
+            }
+            foreach (var (url, binding) in onPort)
+            {
+                if (!valid.Any(other => other.Port == port && Covers(other.Address, binding.Address)))
+                {
+                    logger.LogWarning("The {Section} entry with endpoint {Endpoint} covers only part of the node's endpoint {NodeEndpoint}: connections to its other addresses are not checked against these rules. Use an endpoint of 0.0.0.0 or [::] with this port, or bind the node's endpoint to that address.", section, endpoint, url);
+                }
             }
         }
     }
+
+    // The address a node's endpoint listens on, or null for every address (0.0.0.0, [::], *, + or a host name,
+    // as Kestrel binds those); localhost counts as more than one address. Null if the URL cannot be read.
+    private static (IPAddress? Address, int Port)? ParseNodeEndpoint(string url)
+    {
+        try
+        {
+            var binding = BindingAddress.Parse(url);
+            var host = binding.Host.Trim('[', ']');
+            if (IPAddress.TryParse(host, out var address))
+            {
+                return (address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any) ? null : address.Normalize(), binding.Port);
+            }
+            return (null, binding.Port);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    // Whether a blacklist on blacklistAddress sees every connection to a node's endpoint on nodeAddress (null: every
+    // address).
+    private static bool Covers(IPAddress blacklistAddress, IPAddress? nodeAddress)
+    => blacklistAddress.Equals(IPAddress.Any)
+    || blacklistAddress.Equals(IPAddress.IPv6Any)
+    || (nodeAddress is not null && blacklistAddress.Normalize().Equals(nodeAddress));
 
     public static void WarnAboutInvalidSettings(this IConfiguration configuration, ILogger logger)
     {

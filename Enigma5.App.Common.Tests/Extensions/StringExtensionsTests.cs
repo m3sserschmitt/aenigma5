@@ -292,6 +292,10 @@ public class StringExtensionsTests
     [InlineData("http://0.0.0.0:8080", "10.0.0.1", 8080, true)]
     [InlineData("http://0.0.0.0:8080", "10.0.0.1", 8081, false)]
     [InlineData("http://127.0.0.1:8080", "::ffff:127.0.0.1", 8080, true)]
+    [InlineData("http://[::]:8080", "10.0.0.1", 8080, true)]
+    [InlineData("http://[::]:8080", "::1", 8080, true)]
+    [InlineData("http://[::]:8080", "::ffff:127.0.0.1", 8080, true)]
+    [InlineData("http://[::]:8080", "10.0.0.1", 8081, false)]
     public void MatchUrl_compares_address_and_port(string url, string address, int port, bool expected)
     {
         Assert.Equal(expected, url.MatchUrl(IPAddress.Parse(address), port));

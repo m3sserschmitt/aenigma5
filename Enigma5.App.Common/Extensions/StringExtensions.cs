@@ -40,7 +40,8 @@ public static partial class StringExtensions
             return false;
         }
 
-        if (parsedIpAddress.Equals(IPAddress.Any))
+        // 0.0.0.0 and [::] both stand for every address, as they do for Kestrel.
+        if (parsedIpAddress.Equals(IPAddress.Any) || parsedIpAddress.Equals(IPAddress.IPv6Any))
         {
             return parsedUrl.Port == port;
         }

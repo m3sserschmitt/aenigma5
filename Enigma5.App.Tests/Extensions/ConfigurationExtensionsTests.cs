@@ -209,6 +209,84 @@ public class ConfigurationExtensionsTests
         Assert.Contains(logger.Warnings, entry => Equals(entry.Properties["Section"], "HubBlacklists") && Equals(entry.Properties["Endpoint"], "nonsense"));
     }
 
+    // The shipped rule lists on the given endpoints, with the node's public and control endpoints.
+    private static IConfiguration WithNodeEndpoints(string publicUrl, string httpEndpoint = Public, string hubEndpoint = Public) => TestConfiguration.Create(
+        ("Kestrel:EndPoints:Http:Url", publicUrl),
+        ("Kestrel:EndPoints:HttpControl:Url", "http://127.0.0.1:8081"),
+        ("HttpBlacklists:0:Endpoint", httpEndpoint),
+        ("HttpBlacklists:0:Items:0:Path", "/Dashboard"),
+        ("HttpBlacklists:0:Items:0:Methods:0", "GET"),
+        ("HubBlacklists:0:Endpoint", hubEndpoint),
+        ("HubBlacklists:0:Items:0:Methods:0", "TriggerBroadcast"));
+
+    [Fact]
+    public void No_warning_is_logged_when_the_rule_lists_cover_the_shipped_endpoints()
+    {
+        var logger = new CapturingLogger<ConfigurationExtensionsTests>();
+
+        WithNodeEndpoints("http://127.0.0.1:8080").WarnAboutBlacklistsThatNeverMatch(logger);
+
+        Assert.Empty(logger.Entries);
+    }
+
+    [Theory]
+    [InlineData("http://[::]:8080", "http://[::]:8080")]
+    [InlineData("http://[::]:8080", "http://0.0.0.0:8080")]
+    [InlineData("http://0.0.0.0:8080", "http://[::]:8080")]
+    [InlineData("http://*:8080", "http://0.0.0.0:8080")]
+    public void No_warning_is_logged_when_rule_lists_for_every_address_cover_an_endpoint_on_every_address(string publicUrl, string listEndpoint)
+    {
+        var logger = new CapturingLogger<ConfigurationExtensionsTests>();
+
+        WithNodeEndpoints(publicUrl, listEndpoint, listEndpoint).WarnAboutBlacklistsThatNeverMatch(logger);
+
+        Assert.Empty(logger.Entries);
+    }
+
+    [Theory]
+    [InlineData("http://[::]:8080")]
+    [InlineData("http://0.0.0.0:8080")]
+    [InlineData("http://+:8080")]
+    [InlineData("http://localhost:8080")]
+    public void A_warning_names_each_rule_list_that_covers_only_one_address_of_an_endpoint(string publicUrl)
+    {
+        var logger = new CapturingLogger<ConfigurationExtensionsTests>();
+
+        WithNodeEndpoints(publicUrl).WarnAboutBlacklistsThatNeverMatch(logger);
+
+        Assert.Equal(2, logger.Warnings.Count);
+        Assert.All(logger.Warnings, entry => Assert.Equal(publicUrl, entry.Properties["NodeEndpoint"]));
+        Assert.Contains(logger.Warnings, entry => Equals(entry.Properties["Section"], "HttpBlacklists"));
+        Assert.Contains(logger.Warnings, entry => Equals(entry.Properties["Section"], "HubBlacklists"));
+    }
+
+    [Fact]
+    public void A_warning_names_each_rule_list_on_a_port_the_node_does_not_listen_on()
+    {
+        var logger = new CapturingLogger<ConfigurationExtensionsTests>();
+
+        WithNodeEndpoints("http://127.0.0.1:9090").WarnAboutBlacklistsThatNeverMatch(logger);
+
+        Assert.Equal(2, logger.Warnings.Count);
+        Assert.All(logger.Warnings, entry => Assert.Equal(8080, entry.Properties["Port"]));
+    }
+
+    [Fact]
+    public void A_rule_list_for_every_address_also_covers_an_endpoint_that_another_list_covers_only_partly()
+    {
+        var logger = new CapturingLogger<ConfigurationExtensionsTests>();
+        var configuration = TestConfiguration.Create(
+            ("Kestrel:EndPoints:Http:Url", "http://[::]:8080"),
+            ("HubBlacklists:0:Endpoint", "http://127.0.0.1:8080"),
+            ("HubBlacklists:0:Items:0:Methods:0", "TriggerBroadcast"),
+            ("HubBlacklists:1:Endpoint", "http://[::]:8080"),
+            ("HubBlacklists:1:Items:0:Methods:0", "TriggerBroadcast"));
+
+        configuration.WarnAboutBlacklistsThatNeverMatch(logger);
+
+        Assert.Empty(logger.Entries);
+    }
+
     [Fact]
     public void A_warning_names_each_setting_whose_value_cannot_be_read()
     {
