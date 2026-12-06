@@ -54,6 +54,10 @@ public sealed class NodeProcess : IAsyncDisposable
 
     public string UploadFolder => _folder.File("uploads");
 
+    // The node's private key file; replacing it with an encrypted key locks the node from outside, as
+    // aenigma-lock-key does.
+    public string PrivateKeyPath => _folder.File("private-key.pem");
+
     // Everything the node has written to its console so far.
     public IReadOnlyList<string> Output => [.. _output];
 
@@ -173,6 +177,9 @@ public sealed class NodeProcess : IAsyncDisposable
         _process = NewProcess();
         await RunAsync();
     }
+
+    // Ends the node's process at once, as a crash would; the node can still be disposed afterwards.
+    public Task KillAsync() => EndAsync();
 
     private async Task EndAsync()
     {

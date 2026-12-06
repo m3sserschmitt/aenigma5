@@ -36,6 +36,14 @@ public partial class ConnectionVector
         _logger.LogDebug(InvokingMethodForVector, nameof(StartAuthenticationAsync), this);
         if (Authenticated)
         {
+            // The peer's vertex is checked again at every run, as at sign-in: a peer that locked its key serves an
+            // unsigned vertex. The vector is then stopped, so that this node no longer lists the peer as a neighbor
+            // and the network map stops leading clients to a node that cannot decrypt (Enigma5.Docs, Chapter 11).
+            if (!IsReversed && !await RequestTargetVertexAsync(cancellationToken))
+            {
+                _logger.LogError($"The vertex of the target is no longer valid on connection vector {{{Constants.Serilog.ConnectionVectorKey}}}. Stopping it...", this);
+                return await FailAsync(cancellationToken);
+            }
             _logger.LogDebug($"Connection vector {{{Constants.Serilog.ConnectionVectorKey}}} already authenticated. Skipping...", this);
             return true;
         }
