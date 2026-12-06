@@ -20,17 +20,18 @@
 
 set -Eeuo pipefail
 
-SERVICE_NAME="aenigma"
-
 # Function to display usage/help message
 show_help() {
-    echo "Usage: $0 -d DOMAIN -l LOCAL_ADDRESS [ -c CONFIG_ADDRESS ] [ -b BIND_ADDRESS ]"
+    echo "Usage: $0 -d DOMAIN -l LOCAL_ADDRESS [ -c CONFIG_ADDRESS ] [ -b BIND_ADDRESS[:PORT] ] [ -m MAX_CLIENTS ]"
     echo ""
     echo "Options:"
     echo "  -d DOMAIN           The domain name for the reverse proxy (e.g., example.com)"
     echo "  -l LOCAL_ADDRESS    Local address on which the application is listening (e.g., 127.0.0.1:8080)"
     echo "  -c CONFIG_ADDRESS   Add hostname to aenigma config (1 -> update, 0 -> do not update)."
-    echo "  -b BIND_ADDRESS     Interface/IP for the VirtualHost to bind to (e.g., 192.168.1.50). Defaults to * (all interfaces)."
+    echo "  -b BIND_ADDRESS     IPv4 address and optional port for the VirtualHost to bind to (e.g., 10.8.0.1:80)."
+    echo "                      The address may be * (all interfaces; quote it: '*:8443'). Defaults to *:80."
+    echo "  -m MAX_CLIENTS      Connections Apache serves at once, for all its sites (each WebSocket holds one)."
+    echo "                      Rounded up to a multiple of 64. Defaults to 1024."
     echo ""
     echo "Example:"
     echo "  sudo $0 -d example.com -l 127.0.0.1:8080"
@@ -45,53 +46,121 @@ if [ "$#" -lt 4 ]; then
 fi
 
 # Parse command line arguments
-while getopts "d:l:c:b:h" opt; do
+while getopts "d:l:c:b:m:h" opt; do
     case $opt in
         d) DOMAIN=$OPTARG ;;
         l) LOCAL_ADDRESS=$OPTARG ;;
         c) CONFIG_ADDRESS=$OPTARG ;;
         b) BIND_ADDRESS=$OPTARG ;;
+        m) MAX_CLIENTS=$OPTARG ;;
         h) show_help ;;
         *) show_help ;;
     esac
 done
 
-# Default bind address to all interfaces if not specified
-BIND_ADDRESS="${BIND_ADDRESS:-*}"
-
-# Check if DOMAIN and APP_PORT are provided
+# Check if DOMAIN and LOCAL_ADDRESS are provided
 if [[ ! -v DOMAIN || ! -v LOCAL_ADDRESS ]]; then
     echo "Error: Both domain and local application address are required."
     show_help
     exit 1
 fi
 
+# The domain names the site's configuration and log files, so it must be a plain host name
+DOMAIN_LABEL='[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?'
+if [[ ! "$DOMAIN" =~ ^${DOMAIN_LABEL}(\.${DOMAIN_LABEL})*$ ]]; then
+    echo "Error: Invalid domain: $DOMAIN"
+    exit 1
+fi
+
+# Default bind address to all interfaces if not specified; the port defaults to 80
+BIND_ADDRESS="${BIND_ADDRESS:-*}"
+if [[ ! "$BIND_ADDRESS" =~ ^(\*|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})(:([0-9]{1,5}))?$ ]]; then
+    echo "Error: Invalid bind address: $BIND_ADDRESS (expected IPv4:PORT or *:PORT, e.g. 10.8.0.1:80; the port is optional)"
+    exit 1
+fi
+BIND_IP="${BASH_REMATCH[1]}"
+BIND_PORT="${BASH_REMATCH[3]:-80}"
+if [[ "$BIND_IP" != "*" ]]; then
+    IFS=. read -r -a OCTETS <<< "$BIND_IP"
+    for OCTET in "${OCTETS[@]}"; do
+        if (( 10#$OCTET > 255 )); then
+            echo "Error: Invalid bind address: $BIND_ADDRESS"
+            exit 1
+        fi
+    done
+    BIND_IP="$((10#${OCTETS[0]})).$((10#${OCTETS[1]})).$((10#${OCTETS[2]})).$((10#${OCTETS[3]}))"
+fi
+BIND_PORT=$((10#$BIND_PORT))
+if (( BIND_PORT < 1 || BIND_PORT > 65535 )); then
+    echo "Error: Invalid port in bind address: $BIND_ADDRESS"
+    exit 1
+fi
+BIND_ADDRESS="$BIND_IP:$BIND_PORT"
+
+# Apache holds one worker thread for each open connection, so a proxied WebSocket takes a worker for as long as it
+# is open. The limit is set for the whole server, in whole processes of THREADS_PER_CHILD threads.
+MAX_CLIENTS="${MAX_CLIENTS:-1024}"
+if [[ ! "$MAX_CLIENTS" =~ ^[0-9]{1,6}$ ]] || (( 10#$MAX_CLIENTS < 1 || 10#$MAX_CLIENTS > 100000 )); then
+    echo "Error: Invalid maximum number of clients: $MAX_CLIENTS (expected 1 to 100000)"
+    exit 1
+fi
+THREADS_PER_CHILD=64
+SERVER_LIMIT=$(( (10#$MAX_CLIENTS + THREADS_PER_CHILD - 1) / THREADS_PER_CHILD ))
+MAX_REQUEST_WORKERS=$(( SERVER_LIMIT * THREADS_PER_CHILD ))
+
 # Set Apache configuration path and log directory
-APACHE_CONF="/etc/apache2/sites-available/$SERVICE_NAME.conf"
+APACHE_CONF="/etc/apache2/sites-available/$DOMAIN.conf"
+WORKERS_CONF="/etc/apache2/conf-available/aenigma-proxy.conf"
 LOG_DIR="/var/log/apache2"
 
 # Define the virtual host configuration
 VIRTUAL_HOST_CONF=$(cat <<EOF
-<VirtualHost ${BIND_ADDRESS}:80>
+<VirtualHost ${BIND_ADDRESS}>
     ServerName $DOMAIN
 
     RewriteEngine On
     ProxyPreserveHost On
     ProxyRequests Off
 
-    # These two rules proxy every request: WebSocket upgrades (SignalR, /OnionRouting) to ws://, all others to http://.
+    # Let's Encrypt HTTP-01 challenges are not proxied, but served from DocumentRoot, so certbot can answer them
+    # (certbot --webroot -w /var/www/html, or the apache plugin). Everything else under /.well-known/, such as
+    # assetlinks.json, is served by the application.
+    DocumentRoot /var/www/html
+    RewriteRule ^/\.well-known/acme-challenge/ - [L]
+
+    # These two rules proxy every other request: WebSocket upgrades (SignalR, /OnionRouting) to ws://, all others to
+    # http://. Nothing after them sees a request, so no ProxyPass is needed.
     RewriteCond %{HTTP:Upgrade} =websocket [NC]
     RewriteRule /(.*)           ws://$LOCAL_ADDRESS/\$1 [P,L]
     RewriteCond %{HTTP:Upgrade} !=websocket [NC]
     RewriteRule /(.*)           http://$LOCAL_ADDRESS/\$1 [P,L]
 
-    # Proxy for HTTP requests
-    ProxyPass "/" "http://$LOCAL_ADDRESS/"
+    # Rewrites the application's redirects to the domain.
     ProxyPassReverse "/" "http://$LOCAL_ADDRESS/"
 
-    ErrorLog ${LOG_DIR}/$SERVICE_NAME-error.log
-    CustomLog ${LOG_DIR}/$SERVICE_NAME-access.log combined
+    ErrorLog ${LOG_DIR}/$DOMAIN-error.log
+    CustomLog ${LOG_DIR}/$DOMAIN-access.log combined
 </VirtualHost>
+EOF
+)
+
+# A port that another program listens on would keep Apache from starting, and with it every site of this server
+PORT_USERS=$(ss -Hltnp "( sport = :$BIND_PORT )" | grep -v 'users:(("apache2"' || true)
+if [[ -n "$PORT_USERS" ]]; then
+    echo "Error: port $BIND_PORT is already in use by another program; nothing was changed:"
+    echo "$PORT_USERS" | awk '{print "  " $4 "  " $6}'
+    exit 1
+fi
+
+# Worker limits for the event MPM (Debian's default), shared by all sites of this Apache server
+WORKERS_CONF_CONTENT=$(cat <<EOF
+# Written by aenigma-proxy (-m $MAX_CLIENTS). Each proxied WebSocket holds one worker thread while it is open.
+<IfModule mpm_event_module>
+    ServerLimit          $SERVER_LIMIT
+    ThreadLimit          $THREADS_PER_CHILD
+    ThreadsPerChild      $THREADS_PER_CHILD
+    MaxRequestWorkers    $MAX_REQUEST_WORKERS
+</IfModule>
 EOF
 )
 
@@ -105,15 +174,45 @@ a2enmod proxy
 a2enmod proxy_http
 a2enmod proxy_wstunnel
 
-# Create Apache virtual host configuration
+# Keep what this run changes, so that it can be taken back if the configuration does not pass the check
+BACKUP_DIR=$(mktemp -d)
+trap 'rm -rf "$BACKUP_DIR"' EXIT
+was_enabled() { [[ -e "/etc/apache2/$1-enabled/$2" ]] && echo 1 || echo 0; }
+SITE_WAS_ENABLED=$(was_enabled sites "$DOMAIN.conf")
+DEFAULT_WAS_ENABLED=$(was_enabled sites 000-default.conf)
+WORKERS_WAS_ENABLED=$(was_enabled conf aenigma-proxy.conf)
+[[ -f "$APACHE_CONF" ]] && cp -a "$APACHE_CONF" "$BACKUP_DIR/site.conf"
+[[ -f "$WORKERS_CONF" ]] && cp -a "$WORKERS_CONF" "$BACKUP_DIR/workers.conf"
+
+restore() {
+    if [[ -f "$BACKUP_DIR/site.conf" ]]; then cp -a "$BACKUP_DIR/site.conf" "$APACHE_CONF"; else rm -f "$APACHE_CONF"; fi
+    if [[ -f "$BACKUP_DIR/workers.conf" ]]; then cp -a "$BACKUP_DIR/workers.conf" "$WORKERS_CONF"; else rm -f "$WORKERS_CONF"; fi
+    [[ "$SITE_WAS_ENABLED" -eq 1 ]] || rm -f "/etc/apache2/sites-enabled/$DOMAIN.conf"
+    [[ "$WORKERS_WAS_ENABLED" -eq 1 ]] || rm -f /etc/apache2/conf-enabled/aenigma-proxy.conf
+    if [[ "$DEFAULT_WAS_ENABLED" -eq 1 ]]; then a2ensite -q 000-default.conf; fi
+}
+
+# Create Apache worker limits and virtual host configuration
+echo "Writing worker limits ($MAX_REQUEST_WORKERS connections at once) to $WORKERS_CONF..."
+echo "$WORKERS_CONF_CONTENT" > "$WORKERS_CONF"
+a2enconf aenigma-proxy.conf
 echo "Creating virtual host configuration for $DOMAIN..."
 echo "$VIRTUAL_HOST_CONF" | tee "$APACHE_CONF"
 
 # Enable the new site configuration
-a2ensite $SERVICE_NAME.conf
+a2ensite "$DOMAIN.conf"
 
 # Disable the default Apache site, if necessary
 a2dissite 000-default.conf
+
+# Check the whole configuration, all sites included, before restarting: a restart with a configuration that does
+# not pass would stop every site of this server. Without a restart, a running Apache keeps the configuration it has.
+if ! apache2ctl configtest; then
+    echo "ERROR: The Apache configuration does not pass the check above (the error may be in another site)."
+    restore
+    echo "The changes of this run were taken back; Apache was not restarted."
+    exit 1
+fi
 
 # Restart Apache to apply changes
 echo "Restarting Apache..."
@@ -128,10 +227,14 @@ if command -v ufw >/dev/null 2>&1; then
     ufw allow 'Apache Full'
 fi
 
-echo "Apache reverse proxy setup completed for $DOMAIN with local address $LOCAL_ADDRESS (bound to ${BIND_ADDRESS}:80)"
+echo "Apache reverse proxy setup completed for $DOMAIN with local address $LOCAL_ADDRESS (bound to ${BIND_ADDRESS}, at most $MAX_REQUEST_WORKERS connections at once)"
 
 if [[ -v CONFIG_ADDRESS && ${CONFIG_ADDRESS} -eq 1 ]]; then
-    aenigma-config -p Hostname -v "http://$DOMAIN"
+    if [[ "$BIND_PORT" -eq 80 ]]; then
+        aenigma-config -p Hostname -v "http://$DOMAIN"
+    else
+        aenigma-config -p Hostname -v "http://$DOMAIN:$BIND_PORT"
+    fi
 fi
 
 exit 0

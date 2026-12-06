@@ -11,7 +11,9 @@ an Aenigma application
 .RB [ \-c
 .IR CONFIG_ADDRESS ]
 .RB [ \-b
-.IR BIND_ADDRESS ]
+.IR BIND_ADDRESS [: PORT ]]
+.RB [ \-m
+.IR MAX_CLIENTS ]
 .br
 .B aenigma-proxy
 .B \-h
@@ -38,19 +40,48 @@ and
 required for reverse proxying and WebSocket upgrades.
 .IP \(bu 2
 Writes an Apache virtual host configuration to
-.I /etc/apache2/sites-available/aenigma.conf
+.IR /etc/apache2/sites-available/ DOMAIN .conf
 that proxies HTTP and WebSocket traffic on every path, including the
 SignalR hub
 .BR /OnionRouting ,
 to
 .IR LOCAL_ADDRESS ,
-transparently upgrading WebSocket connections.
+transparently upgrading WebSocket connections. The only path that is
+not proxied is
+.IR /.well-known/acme-challenge/ ,
+which is served from
+.I /var/www/html
+for certificate requests (see
+.BR NOTES ).
 .IP \(bu 2
 Enables the new site with
 .BR a2ensite (8)
 and disables the Apache default site.
 .IP \(bu 2
-Restarts and enables Apache, and, if
+Stops without changing anything if another program already listens on
+the port of
+.BR \-b ,
+for example the Aenigma node itself; Apache could not start then, and
+every site of the server would be down.
+.IP \(bu 2
+Writes the worker limits of Apache's event MPM to
+.I /etc/apache2/conf-available/aenigma-proxy.conf
+and enables it with
+.BR a2enconf (8),
+so that Apache serves up to
+.I MAX_CLIENTS
+connections at once (see
+.BR \-m ).
+.IP \(bu 2
+Checks the whole Apache configuration, all sites included, with
+.BR "apache2ctl configtest" .
+If it does not pass, the changes of the run are taken back and Apache
+is not restarted, so a running Apache keeps serving all its sites with
+the configuration it has; the script then exits with status 1.
+.IP \(bu 2
+Restarts and enables Apache.
+.IP \(bu 2
+If
 .BR ufw (8)
 is installed, opens the firewall for the
 .B "Apache Full"
@@ -64,8 +95,9 @@ configuration.
 Each run of
 .B aenigma-proxy
 overwrites
-.I /etc/apache2/sites-available/aenigma.conf
-in full with the values given on the command line.
+.IR /etc/apache2/sites-available/ DOMAIN .conf
+in full with the values given on the command line. Each domain gets
+its own site, so several domains can be configured on the same host.
 .PP
 .B aenigma-proxy
 must be run as root.
@@ -76,7 +108,9 @@ The domain name the reverse proxy will serve, e.g.
 .IR example.com .
 Used as the
 .B ServerName
-of the generated virtual host. Required.
+of the generated virtual host and in the names of its configuration
+and log files, so it must be a plain host name: labels of letters,
+digits and hyphens, separated by dots. Required.
 .TP
 .BI \-l " LOCAL_ADDRESS"
 The local address and port on which the ASP.NET application is
@@ -93,22 +127,49 @@ configuration by invoking
 with the
 .B Hostname
 property, using
-.IR http://DOMAIN
-as the value. If set to
+.IR http://DOMAIN ,
+or
+.IR http://DOMAIN:PORT
+when the port given with
+.B \-b
+is not 80, as the value. If set to
 .I 0
 or omitted, the configuration step is skipped. Optional.
 .TP
-.BI \-b " BIND_ADDRESS"
-The interface or IP address the virtual host should bind to, e.g.
-.IR 192.168.1.50 .
-Used as the address portion of the generated
+.BI \-b " BIND_ADDRESS\fR[\fP:PORT\fR]\fP"
+The IPv4 address and port the virtual host should bind to, e.g.
+.IR 10.8.0.1:80 ,
+used as the address of the generated
 .B VirtualHost
-directive
-.RI ( BIND_ADDRESS:80 ).
-If omitted, defaults to
+directive. The address may be
 .I *
+(all interfaces); quote it on the command line, e.g.
+.IR \(aq*:8443\(aq .
+The port is optional and defaults to
+.IR 80 .
+If omitted, defaults to
+.I *:80
 (all interfaces), matching Apache's usual catch-all virtual host
-binding. Optional.
+binding. Any other form, including IPv6 addresses and host names, is
+refused. Optional.
+.TP
+.BI \-m " MAX_CLIENTS"
+How many connections Apache serves at once, for all its sites,
+between 1 and 100000; defaults to
+.IR 1024 .
+Apache holds one worker thread for every open connection, so each
+client connected to the SignalR hub through a WebSocket takes one
+worker for as long as it is connected; plain HTTP requests take one
+only while they are served. When all workers are taken, new
+connections wait until one is freed, which a client sees as a timeout.
+The value is rounded up to a multiple of 64, the threads of one Apache
+process, and written as
+.BR ServerLimit ,
+.BR ThreadsPerChild ,
+.B ThreadLimit
+and
+.BR MaxRequestWorkers .
+Optional.
 .TP
 .B \-h
 Display a usage summary and exit.
@@ -118,17 +179,28 @@ Display a usage summary and exit.
 The reverse proxy was configured and Apache restarted successfully.
 .TP
 .B 1
-Invalid or missing arguments, or the script was not run as root.
+Invalid or missing arguments, the script was not run as root, the
+port of
+.B \-b
+is used by another program (nothing was changed), or the Apache
+configuration did not pass
+.B apache2ctl configtest
+(the changes of the run were taken back), or Apache could not be
+restarted.
 .SH FILES
 .TP
-.I /etc/apache2/sites-available/aenigma.conf
+.IR /etc/apache2/sites-available/ DOMAIN .conf
 Generated Apache virtual host configuration; overwritten on each
-run.
+run for the same domain.
 .TP
-.I /var/log/apache2/aenigma-error.log
+.I /etc/apache2/conf-available/aenigma-proxy.conf
+Worker limits of Apache's event MPM for the whole server; overwritten
+on each run, so the last run sets them for all sites.
+.TP
+.IR /var/log/apache2/ DOMAIN -error.log
 Apache error log for the configured virtual host.
 .TP
-.I /var/log/apache2/aenigma-access.log
+.IR /var/log/apache2/ DOMAIN -access.log
 Apache access log for the configured virtual host, using the
 .B combined
 log format.
@@ -143,13 +215,23 @@ sudo aenigma-proxy \-d example.com \-l 127.0.0.1:8080
 .EE
 .RE
 .PP
-Bind the virtual host to a specific interface and record the
-hostname in the Aenigma configuration:
+Bind the virtual host to a specific interface, record the hostname in
+the Aenigma configuration, and let Apache serve up to 4096 clients:
 .PP
 .RS
 .EX
 sudo aenigma-proxy \-d example.com \-l 127.0.0.1:8080 \e
-    \-b 192.168.1.50 \-c 1
+    \-b 192.168.1.50 \-c 1 \-m 4096
+.EE
+.RE
+.PP
+Serve a second domain on port 8443 of a VPN address, in front of
+another local application:
+.PP
+.RS
+.EX
+sudo aenigma-proxy \-d node2.example.com \-l 127.0.0.1:9080 \e
+    \-b 10.8.0.1:8443
 .EE
 .RE
 .SH NOTES
@@ -159,11 +241,82 @@ is already assigned to a network interface on the host before
 running the script; if Apache cannot bind to
 .I BIND_ADDRESS
 the subsequent restart will fail.
+.PP
+The script does not change the ports Apache listens on
+.RI ( /etc/apache2/ports.conf ,
+by default 80, and 443 when SSL is enabled) nor the firewall rules for
+a port other than those of the
+.B "Apache Full"
+profile. For any other port, add a
+.B Listen
+directive and open the port yourself.
+.PP
+A site written by an earlier version of the script, in
+.IR /etc/apache2/sites-available/aenigma.conf ,
+is left as it is. While it is enabled, it also answers requests for
+host names that no site lists, because Apache gives those to the
+first site in alphabetical order.
+.PP
+The worker limits of
+.B \-m
+apply to the whole Apache server, including sites that
+.B aenigma-proxy
+did not write, and the last run sets them. They take effect only with
+the event MPM, Debian's default; each worker is a thread, so the
+memory Apache uses grows with the number of connected clients.
+.SS TLS with Let's Encrypt
+The script configures plain HTTP only. To add a certificate, run
+.B certbot \-\-apache \-d
+.I DOMAIN
+after the script (or
+.B certbot certonly \-\-webroot \-w /var/www/html \-d
+.IR DOMAIN );
+the HTTP-01 challenge needs the domain to be reachable from the
+internet on port 80, so a virtual host on a private address or on
+another port needs the DNS-01 challenge instead.
+.PP
+.B certbot \-\-apache
+copies the site to
+.IR /etc/apache2/sites-available/ DOMAIN -le-ssl.conf
+for port 443. Running
+.B aenigma-proxy
+again overwrites
+.IR DOMAIN .conf
+only: run certbot again afterwards, so that the HTTPS site follows.
+A redirect from HTTP to HTTPS that certbot appends to
+.IR DOMAIN .conf
+is never reached, because the proxy rules end the processing of every
+request; add it before them by hand if it is wanted.
+.PP
+With
+.BR "\-c 1" ,
+.B Hostname
+is recorded with
+.IR http:// ;
+once the certificate is in place, set it to
+.I https://DOMAIN
+with
+.BR aenigma-config (8),
+so that peers connect over TLS.
+.PP
+The application serves
+.I /.well-known/assetlinks.json
+(Android App Links) through the proxy. Android checks it only over
+HTTPS on port 443 of the domain, and expects status 200 with the type
+.IR application/json :
+.PP
+.RS
+.EX
+curl \-sI https://example.com/.well-known/assetlinks.json
+.EE
+.RE
 .SH SEE ALSO
 .BR apache2 (8),
 .BR aenigma-tor (8),
 .BR aenigma-config (8),
 .BR a2ensite (8),
+.BR a2enconf (8),
+.BR certbot (1),
 .BR a2enmod (8),
 .BR ufw (8)
 .SH AUTHOR
