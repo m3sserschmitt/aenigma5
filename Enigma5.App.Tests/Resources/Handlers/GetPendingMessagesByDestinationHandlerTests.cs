@@ -66,6 +66,17 @@ public class GetPendingMessagesByDestinationHandlerTests
     }
 
     [Fact]
+    public async Task The_page_ends_with_the_given_upper_bound()
+    {
+        await using var node = await TestNode.StartAsync();
+        var ids = await Store(node, TestKeys.Address2, 5);
+
+        var page = await node.Send(new GetPendingMessagesByDestinationQuery(TestKeys.Address2, ids[0], 20, ids[2]));
+
+        Assert.Equal(ids.Skip(1).Take(2), page.Value!.Select(message => message.Id));
+    }
+
+    [Fact]
     public async Task Delivered_messages_are_left_out()
     {
         await using var node = await TestNode.StartAsync();

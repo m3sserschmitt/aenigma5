@@ -41,6 +41,11 @@ public class GetPendingMessagesByDestinationHandler(EnigmaDbContext context)
             predicate = predicate.And(item => item.Id > request.InfId);
         }
 
+        if (request.SupId != null)
+        {
+            predicate = predicate.And(item => item.Id <= request.SupId);
+        }
+
         return CommandResult.CreateResultSuccess(await _context.Messages
         .Where(predicate)
         .OrderBy(item => item.Id)

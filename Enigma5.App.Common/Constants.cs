@@ -93,9 +93,14 @@ public static class Constants
     // cannot hold up the synchronization that moves what they leave behind.
     public const int BridgeReservedCallsPerConnection = 4;
 
-    // How many messages may wait to be sent to one connection (MessageDispatcher). A message that finds the queue
-    // full stays pending: the client pulls it, or the bridge synchronization moves it.
-    public const int LiveDeliveryQueueSize = 200;
+    // How many messages may wait to be sent to the connection of a client (ConnectionQueue). Nothing it sends is
+    // confirmed, so a message that finds the queue full only waits for the client to pull it.
+    public const int LiveDeliveryClientQueueSize = 200;
+
+    // How many messages may wait to be sent to the connection of a neighbor (ConnectionQueue). The queue keeps only
+    // the id of each message and reads the content just before sending, so it can hold a long backlog;
+    // a message that finds it full stays pending for the bridge synchronization.
+    public const int LiveDeliveryNeighborQueueSize = 100_000;
 
     // How many pages may be in flight at once to the connection of a neighbor (ConnectionQueue). Each page waits
     // about one Tor round trip for its answer, so more pages in flight move more messages; it stays well below the

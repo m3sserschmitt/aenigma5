@@ -18,6 +18,7 @@
     along with Aenigma.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using Enigma5.App.Common.Extensions;
 using Enigma5.App.Models;
 using Enigma5.App.Models.HubInvocation;
 using Enigma5.App.Resources.Commands;
@@ -102,7 +103,7 @@ public partial class RoutingHub
         var result = await CreatePendingMessage();
         if (DestinationConnectionId != null && result.IsSuccessNotNullResultValue())
         {
-            _messageDispatcher.Dispatch(new DeliverMessageCommand(DestinationConnectionId, Next!, Convert.ToBase64String(Content), result!.Value!.Uuid!));
+            _messageDispatcher.Dispatch(DestinationConnectionId, Next!, result!.Value!.Id);
         }
         var storedUuid = result?.Value?.Uuid;
         var success = (Uuid == null && storedUuid != null) || (Uuid != null && Uuid == storedUuid);
@@ -126,9 +127,11 @@ public partial class RoutingHub
         return CommandResult.CreateResultFailure<PendingMessageDto>();
     }
 
+    // On the connection of a neighbor, only messages older than any its queue holds (IMessageDispatcher.GetFloor):
+    // up to the one before the floor.
     private async Task<List<PendingMessageDto>> GetPendingMessagesAsync(string address, long? infId, int pageSize)
     {
-        var result = await _commandRouter.Send(new GetPendingMessagesByDestinationQuery(address, infId, pageSize));
+        var result = await _commandRouter.Send(new GetPendingMessagesByDestinationQuery(address, infId, pageSize, _messageDispatcher.GetFloor(Context.ConnectionId) - 1));
         if (!result.IsSuccessNotNullResultValue())
         {
             return [];
@@ -156,7 +159,8 @@ public partial class RoutingHub
         }
     }
 
-    private async Task<InvocationResultDto<bool>> ConfirmDeliveryAsync(string methodName, long? requestedSupId)
+    // All pulled messages up to the requested one, or only those of them with one of the given uuids.
+    private async Task<InvocationResultDto<bool>> ConfirmDeliveryAsync(string methodName, long? requestedSupId, List<string?>? uuids = null)
     {
         if (ClientAddress is null)
         {
@@ -173,7 +177,7 @@ public partial class RoutingHub
         }
         var supId = requestedSupId is long requested ? Math.Min(requested, lastPulled) : lastPulled;
 
-        var result = await _commandRouter.Send(new MarkMessagesAsDeliveredCommand(ClientAddress, supId));
+        var result = await _commandRouter.Send(new MarkMessagesAsDeliveredCommand(ClientAddress, supId, uuids?.Select(uuid => uuid.NormalizeGuid()!).ToList()));
         if (result.IsSuccessNotNullResultValue())
         {
             return Ok(true);

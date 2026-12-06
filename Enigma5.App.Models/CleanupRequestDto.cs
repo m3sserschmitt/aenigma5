@@ -19,15 +19,21 @@
 */
 
 using System.Text.Json.Serialization;
+using Enigma5.App.Common;
+using Enigma5.App.Common.Extensions;
 using Enigma5.App.Models.Contracts;
 using Enigma5.App.Models.Extensions;
 
 namespace Enigma5.App.Models;
 
+// Confirms the pulled messages up to SupId: all of them, or, when Uuids is given, only those with one of the uuids
+// (the network bridge: the messages the other side has taken).
 [method: JsonConstructor]
-public class CleanupRequestDto(long? supId = null) : IValidatable
+public class CleanupRequestDto(long? supId = null, List<string?>? uuids = null) : IValidatable
 {
     public long? SupId { get; private set; } = supId;
+
+    public List<string?>? Uuids { get; private set; } = uuids;
 
     public HashSet<ErrorDto> Validate()
     {
@@ -39,6 +45,24 @@ public class CleanupRequestDto(long? supId = null) : IValidatable
         else if (SupId < 0)
         {
             errors.AddError(ValidationErrorsDto.INVALID_VALUE_FOR_PROPERTY, nameof(SupId));
+        }
+
+        if (Uuids is null)
+        {
+            return errors;
+        }
+        if (Uuids.Count == 0 || Uuids.Count > Constants.MessagesPageSize)
+        {
+            errors.AddError(ValidationErrorsDto.INVALID_VALUE_FOR_PROPERTY, nameof(Uuids));
+        }
+        else if (!Uuids.All(uuid => uuid.IsValidGuid()))
+        {
+            errors.AddError(ValidationErrorsDto.PROPERTIES_NOT_IN_CORRECT_FORMAT, nameof(Uuids));
+        }
+        // Compared in the form the node stores, as for RoutingRequest2Dto.
+        else if (Uuids.Select(uuid => uuid.NormalizeGuid()).Distinct().Count() != Uuids.Count)
+        {
+            errors.AddError(ValidationErrorsDto.DUPLICATE_UUIDS, nameof(Uuids));
         }
         return errors;
     }

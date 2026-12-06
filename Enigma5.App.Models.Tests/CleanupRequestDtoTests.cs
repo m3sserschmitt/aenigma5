@@ -42,4 +42,42 @@ public class CleanupRequestDtoTests
     {
         Assertions.SingleError(new CleanupRequestDto(-1).Validate(), ValidationErrorsDto.INVALID_VALUE_FOR_PROPERTY, nameof(CleanupRequestDto.SupId));
     }
+
+    [Fact]
+    public void Validate_accepts_a_page_of_distinct_uuids()
+    {
+        var uuids = Enumerable.Range(0, Common.Constants.MessagesPageSize).Select(_ => (string?)Guid.NewGuid().ToString()).ToList();
+
+        Assert.Empty(new CleanupRequestDto(1, uuids).Validate());
+    }
+
+    [Fact]
+    public void Validate_refuses_an_empty_list_of_uuids()
+    {
+        Assertions.SingleError(new CleanupRequestDto(1, []).Validate(), ValidationErrorsDto.INVALID_VALUE_FOR_PROPERTY, nameof(CleanupRequestDto.Uuids));
+    }
+
+    [Fact]
+    public void Validate_refuses_more_uuids_than_a_page()
+    {
+        var uuids = Enumerable.Range(0, Common.Constants.MessagesPageSize + 1).Select(_ => (string?)Guid.NewGuid().ToString()).ToList();
+
+        Assertions.SingleError(new CleanupRequestDto(1, uuids).Validate(), ValidationErrorsDto.INVALID_VALUE_FOR_PROPERTY, nameof(CleanupRequestDto.Uuids));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not-a-uuid")]
+    public void Validate_refuses_a_uuid_that_is_missing_or_not_valid(string? uuid)
+    {
+        Assertions.SingleError(new CleanupRequestDto(1, [Guid.NewGuid().ToString(), uuid]).Validate(), ValidationErrorsDto.PROPERTIES_NOT_IN_CORRECT_FORMAT, nameof(CleanupRequestDto.Uuids));
+    }
+
+    [Fact]
+    public void Validate_refuses_the_same_uuid_twice_in_other_letter_cases()
+    {
+        var uuid = Guid.NewGuid().ToString();
+
+        Assertions.SingleError(new CleanupRequestDto(1, [uuid.ToLowerInvariant(), uuid.ToUpperInvariant()]).Validate(), ValidationErrorsDto.DUPLICATE_UUIDS, nameof(CleanupRequestDto.Uuids));
+    }
 }

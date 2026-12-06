@@ -21,7 +21,6 @@
 using System.Collections.Concurrent;
 using Enigma5.App.Data;
 using Enigma5.App.Hubs.Contracts;
-using Enigma5.App.Resources.Commands;
 
 namespace Enigma5.App.Hubs;
 
@@ -42,8 +41,11 @@ public class MessageDispatcher(
 
     private readonly ConcurrentDictionary<string, ConnectionQueue> _queues = new();
 
-    public void Dispatch(DeliverMessageCommand command)
-    => _queues.GetOrAdd(command.ConnectionId, connectionId => new ConnectionQueue(connectionId, _scopeFactory, _networkGraph, _logger)).Add(command);
+    public void Dispatch(string connectionId, string destination, long id)
+    => _queues.GetOrAdd(connectionId, connectionId => new ConnectionQueue(connectionId, _scopeFactory, _networkGraph, _logger)).Add(destination, id);
+
+    public long? GetFloor(string connectionId)
+    => _queues.TryGetValue(connectionId, out var queue) ? queue.Floor : null;
 
     // A loop that is still running sends what it has left; the connection is gone, so those calls fail and the
     // messages stay pending.

@@ -18,49 +18,94 @@
     along with Aenigma.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using System.Collections.Concurrent;
 using Enigma5.App.Common;
 using Enigma5.App.Data;
 using Enigma5.App.Models;
 using Enigma5.App.Resources.Commands;
+using Enigma5.App.Resources.Handlers;
+using Enigma5.App.Resources.Queries;
 using MediatR;
 
 namespace Enigma5.App.Hubs;
 
 // The messages waiting to be sent to one connection (MessageDispatcher), in order, by a loop that runs while the
-// queue has messages. The connection of a neighbor (a node's bridge) gets pages, up to
-// Constants.LiveDeliveryWorkersPerConnection in flight at once.
+// queue has messages. The queue keeps only the ids of stored messages and reads their content just before sending,
+// leaving out what has been confirmed in the meantime. The connection of a neighbor (a node's bridge) gets pages, up
+// to Constants.LiveDeliveryWorkersPerConnection in flight at once; a client gets one message per call.
 internal sealed class ConnectionQueue(
     string connectionId,
     IServiceScopeFactory scopeFactory,
     NetworkGraph networkGraph,
     ILogger logger)
 {
-    private readonly ConcurrentQueue<DeliverMessageCommand> _messages = new();
+    // Guards _messages, _outstanding and _destination.
+    private readonly Lock _lock = new();
+
+    private readonly Queue<long> _messages = new();
+
+    // The ids queued or in a page in flight; the lowest is the floor (Floor).
+    private readonly SortedSet<long> _outstanding = [];
 
     // Free places for pages in flight.
     private readonly SemaphoreSlim _workers = new(Constants.LiveDeliveryWorkersPerConnection);
 
-    private int _count;
+    // All messages of a connection have the same destination.
+    private string? _destination;
+
+    // Whether the destination was a neighbor at the last send. Until the first send, the queue counts as a client's.
+    private volatile bool _neighbor;
 
     // 1 while the loop runs.
     private int _running;
 
-    // A message that finds the queue full (Constants.LiveDeliveryQueueSize) is left out: it is stored, so the
-    // client pulls it, or the bridge synchronization moves it.
-    public void Add(DeliverMessageCommand command)
+    // The lowest id queued or in flight to a neighbor, or null. The bridge synchronization of this connection takes
+    // only older messages (Pull2), so that a message is not sent by both; a message of a page that failed or was
+    // refused is no longer outstanding, so it falls below the floor and the synchronization takes it.
+    public long? Floor
     {
-        if (Interlocked.Increment(ref _count) > Constants.LiveDeliveryQueueSize)
+        get
         {
-            Interlocked.Decrement(ref _count);
-            logger.LogDebug($"Queue of connectionId {{{Constants.Serilog.ConnectionIdKey}}} is full; message {{{Constants.Serilog.UuidKey}}} stays pending.", connectionId, command.Uuid);
-            return;
+            if (!_neighbor)
+            {
+                return null;
+            }
+            lock (_lock)
+            {
+                return _outstanding.Count > 0 ? _outstanding.Min : null;
+            }
+        }
+    }
+
+    // A message that finds the queue full (Constants.LiveDeliveryNeighborQueueSize, or LiveDeliveryClientQueueSize)
+    // is left out: it is stored, so the client pulls it, or the bridge synchronization moves it.
+    public void Add(string destination, long id)
+    {
+        lock (_lock)
+        {
+            if (_messages.Count >= (_neighbor ? Constants.LiveDeliveryNeighborQueueSize : Constants.LiveDeliveryClientQueueSize))
+            {
+                logger.LogDebug($"Queue of connectionId {{{Constants.Serilog.ConnectionIdKey}}} is full; message {{Id}} stays pending.", connectionId, id);
+                return;
+            }
+            _destination ??= destination;
+            _messages.Enqueue(id);
+            _outstanding.Add(id);
         }
 
-        _messages.Enqueue(command);
         if (Interlocked.Exchange(ref _running, 1) == 0)
         {
             _ = Task.Run(RunAsync);
+        }
+    }
+
+    private bool IsEmpty
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _messages.Count == 0;
+            }
         }
     }
 
@@ -70,44 +115,46 @@ internal sealed class ConnectionQueue(
     {
         do
         {
-            while (!_messages.IsEmpty)
+            while (!IsEmpty)
             {
                 await SendNextAsync();
             }
             Volatile.Write(ref _running, 0);
-        } while (!_messages.IsEmpty && Interlocked.Exchange(ref _running, 1) == 0);
+        } while (!IsEmpty && Interlocked.Exchange(ref _running, 1) == 0);
     }
 
-    // A client is sent one message, without waiting for an answer. A neighbor is sent the next page as soon as a
-    // worker is free, with up to Constants.MessagesPageSize messages: a backlog leaves in full pages, each one Tor
-    // round trip, and a slow page holds only its own worker. Asked for each send, as a node becomes a neighbor
-    // only once the graph lists it; all messages of a connection have the same destination.
+    // The next page, of up to Constants.MessagesPageSize messages, is read from storage in one query. A client is
+    // sent its messages one per call, without waiting for an answer. A neighbor is sent the page as soon as a worker
+    // is free: a backlog leaves in full pages, each one Tor round trip, and a slow page holds only its own worker.
+    // Asked for each send, as a node becomes a neighbor only once the graph lists it.
     private async Task SendNextAsync()
     {
         try
         {
-            if (!_messages.TryPeek(out var next))
+            string destination;
+            lock (_lock)
             {
-                return;
-            }
-            if (!(await networkGraph.GetNeighborAddressesAsync()).Contains(next.Destination))
-            {
-                var message = Take(1);
-                if (message.Count > 0)
+                if (_messages.Count == 0 || _destination is null)
                 {
-                    await SendAsync(message[0]);
+                    return;
                 }
+                destination = _destination;
+            }
+            _neighbor = (await networkGraph.GetNeighborAddressesAsync()).Contains(destination);
+            if (!_neighbor)
+            {
+                await SendToClientAsync(destination, Dequeue(Constants.MessagesPageSize));
                 return;
             }
 
             await _workers.WaitAsync();
-            var page = Take(Constants.MessagesPageSize);
+            var page = Dequeue(Constants.MessagesPageSize);
             if (page.Count == 0)
             {
                 _workers.Release();
                 return;
             }
-            _ = SendPageAsync(page);
+            _ = SendPageAsync(destination, page);
         }
         catch (Exception ex)
         {
@@ -115,15 +162,38 @@ internal sealed class ConnectionQueue(
         }
     }
 
-    // Sends one page in the background and frees its worker when the answer is in, or the call has failed.
-    private async Task SendPageAsync(List<DeliverMessageCommand> page)
+    private async Task SendToClientAsync(string destination, List<long> ids)
     {
         try
         {
-            await SendAsync(new DeliverMessagePageCommand(
-                connectionId,
-                page[0].Destination,
-                [.. page.Select(message => new RoutingMessageDto(message.Payload, message.Uuid))]));
+            using var scope = scopeFactory.CreateScope();
+            var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
+            foreach (var message in await ReadFromStorageAsync(mediator, destination, ids))
+            {
+                await mediator.Send(new DeliverMessageCommand(connectionId, destination, message.Content!, message.Uuid!));
+            }
+        }
+        finally
+        {
+            RemoveFromOutstanding(ids);
+        }
+    }
+
+    // Sends one page in the background and frees its worker when the answer is in, or the call has failed.
+    private async Task SendPageAsync(string destination, List<long> ids)
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
+            var page = await ReadFromStorageAsync(mediator, destination, ids);
+            if (page.Count > 0)
+            {
+                await mediator.Send(new DeliverMessagePageCommand(
+                    connectionId,
+                    destination,
+                    [.. page.Select(message => new RoutingMessageDto(message.Content, message.Uuid))]));
+            }
         }
         catch (Exception ex)
         {
@@ -131,25 +201,45 @@ internal sealed class ConnectionQueue(
         }
         finally
         {
+            RemoveFromOutstanding(ids);
             _workers.Release();
         }
     }
 
-    // Exceptions of the handlers are caught and logged by the command log behavior.
-    private async Task SendAsync<TResult>(IRequest<TResult> command)
+    // The messages still pending, with their content. Exceptions of the handlers are caught and logged by the command
+    // log behavior.
+    private static async Task<List<PendingMessageDto>> ReadFromStorageAsync(IMediator mediator, string destination, List<long> ids)
     {
-        using var scope = scopeFactory.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<IMediator>().Send(command);
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+        var result = await mediator.Send(new GetPendingMessagesByIdsQuery(destination, ids));
+        return [.. (result.IsSuccessNotNullResultValue() ? result.Value! : []).Where(message => message.Content is not null && message.Uuid is not null)];
     }
 
-    private List<DeliverMessageCommand> Take(int count)
+    private List<long> Dequeue(int count)
     {
-        var messages = new List<DeliverMessageCommand>(count);
-        while (messages.Count < count && _messages.TryDequeue(out var message))
+        var ids = new List<long>(count);
+        lock (_lock)
         {
-            messages.Add(message);
-            Interlocked.Decrement(ref _count);
+            while (ids.Count < count && _messages.TryDequeue(out var id))
+            {
+                ids.Add(id);
+            }
         }
-        return messages;
+        return ids;
+    }
+
+    // The messages are no longer outstanding: sent, confirmed in the meantime, or failed.
+    private void RemoveFromOutstanding(List<long> ids)
+    {
+        lock (_lock)
+        {
+            foreach (var id in ids)
+            {
+                _outstanding.Remove(id);
+            }
+        }
     }
 }

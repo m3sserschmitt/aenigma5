@@ -24,12 +24,15 @@ using MediatR;
 
 namespace Enigma5.App.Resources.Queries;
 
-public class GetPendingMessagesByDestinationQuery(string destination, long? infId, int pageSize)
+// The oldest pending messages of a destination, after InfId (excluded) and, when given, up to SupId (included).
+public class GetPendingMessagesByDestinationQuery(string destination, long? infId, int pageSize, long? supId = null)
 : IRequest<CommandResult<List<PendingMessageDto>>>
 {
     public string Destination { get; private set; } = destination;
 
     public long? InfId { get; private set; } = infId;
+
+    public long? SupId { get; private set; } = supId;
 
     public int PageSize { get; private set; } = pageSize;
 }

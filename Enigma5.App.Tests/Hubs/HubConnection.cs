@@ -22,7 +22,8 @@ using System.Collections.Concurrent;
 using Enigma5.App.Hubs;
 using Enigma5.App.Hubs.Contracts;
 using Enigma5.App.Models;
-using Enigma5.App.Resources.Commands;
+using Enigma5.App.Resources.Queries;
+using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Connections.Features;
 using Microsoft.AspNetCore.Http.Features;
@@ -99,15 +100,26 @@ internal sealed class HubConnection : IAsyncDisposable
         throw new TimeoutException("The hub did not send anything.");
     }
 
-    // Messages the hub hands over for delivery are recorded as sent to their connection, at once: the delivery itself
-    // (DeliverMessageHandler) is tested on its own.
+    // What the dispatcher answers for the floor of any connection (IMessageDispatcher.GetFloor).
+    public long? Floor { get; set; }
+
+    // Messages the hub hands over for delivery are recorded as addressed to their connection at once, and as sent
+    // once their stored content is read: the delivery itself (ConnectionQueue, DeliverMessageHandler) is tested on its
+    // own.
     private sealed class RecordingDispatcher(HubConnection connection) : IMessageDispatcher
     {
-        public void Dispatch(DeliverMessageCommand command)
+        public void Dispatch(string connectionId, string destination, long id)
         {
-            connection.Addressed.Enqueue(command.ConnectionId);
-            connection.Sent.Enqueue((command.ConnectionId, nameof(RoutingHub.RouteMessage), new RoutingRequestDto([command.Payload], command.Uuid)));
+            connection.Addressed.Enqueue(connectionId);
+            _ = Task.Run(async () =>
+            {
+                var stored = await connection._scope.ServiceProvider.GetRequiredService<IMediator>().Send(new GetPendingMessagesByIdsQuery(destination, [id]));
+                var message = stored.Value?.SingleOrDefault();
+                connection.Sent.Enqueue((connectionId, nameof(RoutingHub.RouteMessage), new RoutingRequestDto([message?.Content], message?.Uuid)));
+            });
         }
+
+        public long? GetFloor(string connectionId) => connection.Floor;
 
         public void Close(string connectionId) { }
     }

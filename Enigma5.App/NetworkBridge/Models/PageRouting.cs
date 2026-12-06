@@ -20,6 +20,5 @@
 
 namespace Enigma5.App.NetworkBridge.Models;
 
-// Result of routing one page: the id of the last message taken without a gap (null: none), and whether all were
-// taken.
-public readonly record struct PageRouting(long? RoutedUpToId, bool AllRouted);
+// Result of routing one page: whether the other side answered, and the uuids of the messages it has taken.
+public readonly record struct PageRouting(bool Answered, List<string?> Taken);

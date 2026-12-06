@@ -21,6 +21,7 @@
 using Enigma5.App.Hubs;
 using Enigma5.App.Models;
 using Enigma5.Tests.Base;
+using Microsoft.EntityFrameworkCore;
 using static Enigma5.App.Tests.Hubs.HubTesting;
 
 namespace Enigma5.App.Tests.Hubs;
@@ -75,6 +76,21 @@ public class RoutingHub2Tests
     }
 
     [Fact]
+    public async Task Pull2_returns_only_messages_older_than_the_floor_of_the_connection()
+    {
+        await using var node = await TestNode.StartAsync();
+        await Store(node, TestKeys.Address3, 5);
+        await using var connection = new HubConnection(node, Connection);
+        connection.Hub.ClientAddress = TestKeys.Address3;
+        var all = await connection.Hub.Pull2(new PullRequestDto());
+        connection.Floor = all.Data![3].Id;
+
+        var page = await connection.Hub.Pull2(new PullRequestDto());
+
+        Assert.Equal(all.Data.Take(3).Select(message => message.Id), page.Data!.Select(message => message.Id));
+    }
+
+    [Fact]
     public async Task Pull2_and_Cleanup2_fail_when_the_caller_has_no_address()
     {
         await using var node = await TestNode.StartAsync();
@@ -114,6 +130,38 @@ public class RoutingHub2Tests
     }
 
     [Fact]
+    public async Task Cleanup2_with_uuids_confirms_only_those_messages()
+    {
+        await using var node = await TestNode.StartAsync();
+        await Store(node, TestKeys.Address3, 4);
+        await using var connection = new HubConnection(node, Connection);
+        connection.Hub.ClientAddress = TestKeys.Address3;
+        var pulled = await connection.Hub.Pull2(new PullRequestDto());
+
+        var result = await connection.Hub.Cleanup2(new CleanupRequestDto(pulled.Data![^1].Id, [pulled.Data[0].Uuid, pulled.Data[2].Uuid!.ToUpperInvariant()]));
+
+        Assert.True(result.Success);
+        Assert.Equal([pulled.Data[1].Id, pulled.Data[3].Id], await Pending(node));
+    }
+
+    [Fact]
+    public async Task Cleanup2_with_uuids_never_confirms_beyond_what_the_connection_has_pulled()
+    {
+        await using var node = await TestNode.StartAsync();
+        await Store(node, TestKeys.Address3, 1);
+        await using var connection = new HubConnection(node, Connection);
+        connection.Hub.ClientAddress = TestKeys.Address3;
+        await connection.Hub.Pull2(new PullRequestDto());
+        await Store(node, TestKeys.Address3, 1);
+        var notPulled = await node.Database(context => context.Messages.OrderBy(message => message.Id).Select(message => message.Uuid).LastAsync());
+
+        var result = await connection.Hub.Cleanup2(new CleanupRequestDto(long.MaxValue, [notPulled]));
+
+        Assert.True(result.Success);
+        Assert.Equal(0, await Confirmed(node));
+    }
+
+    [Fact]
     public async Task Cleanup2_never_confirms_beyond_what_the_connection_has_pulled()
     {
         await using var node = await TestNode.StartAsync();
@@ -128,4 +176,7 @@ public class RoutingHub2Tests
         Assert.True(result.Success);
         Assert.Equal(2, await Confirmed(node));
     }
+
+    private static Task<List<long>> Pending(TestNode node)
+    => node.Database(context => context.Messages.Where(message => !message.Sent).OrderBy(message => message.Id).Select(message => message.Id).ToListAsync());
 }

@@ -23,9 +23,8 @@ using MediatR;
 
 namespace Enigma5.App.Resources.Commands;
 
-// Sends a stored message to the connection signed in as its destination, without waiting for an answer: a client,
-// or a neighbor whose bridge does not take pages (DeliverMessagePageCommand). The stored copy stays pending: the
-// client pulls and confirms it, and the bridge synchronization moves it for a neighbor.
+// Sends a stored message to the connection of a client, without waiting for an answer (ConnectionQueue). The stored
+// copy stays pending: the client pulls and confirms it. A neighbor gets pages (DeliverMessagePageCommand).
 public class DeliverMessageCommand(string connectionId, string destination, string payload, string uuid)
 : IRequest<CommandResult<bool>>
 {

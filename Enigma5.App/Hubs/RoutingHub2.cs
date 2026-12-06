@@ -49,7 +49,7 @@ public partial class RoutingHub
     [ValidateModel]
     [BlacklistAuthorization]
     public Task<InvocationResultDto<bool>> Cleanup2(CleanupRequestDto request)
-    => ConfirmDeliveryAsync(nameof(Cleanup2), request.SupId);
+    => ConfirmDeliveryAsync(nameof(Cleanup2), request.SupId, request.Uuids);
 
     // Several messages, each with its own uuid. As for RouteMessage, the filters parse each onion and call this method
     // once per message; OnionParsingFilter puts the answers together, one per message, in the order of the request.

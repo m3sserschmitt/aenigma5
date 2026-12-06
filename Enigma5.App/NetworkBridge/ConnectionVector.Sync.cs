@@ -31,8 +31,9 @@ namespace Enigma5.App.NetworkBridge;
 public partial class ConnectionVector
 {
     // Pulls the pending messages of one connection (from) page by page and routes them to the other (to), a page per
-    // RouteMessage2 call. Each page is confirmed on from with Cleanup2, up to the last message taken without a gap,
-    // so that a break repeats at most the rest of the page in progress.
+    // RouteMessage2 call. Each page is confirmed on from with Cleanup2, by the uuids of the messages to has taken; a
+    // message it refused stays pending, and the next page follows. A call that fails ends the synchronization, and
+    // the next one repeats at most the page in progress.
     private async Task<bool> SyncMessagesAsync(HubConnection from, HubConnection to, CancellationToken cancellationToken = default)
     {
         if (!Authenticated || !Connected)
@@ -44,8 +45,8 @@ public partial class ConnectionVector
         try
         {
             long? lastPulledId = null;
-            var pendingMessages = new List<PendingMessageDto>();
-            do
+            var refused = 0;
+            while (true)
             {
                 var pullResult = await ReservedCallAsync<InvocationResultDto<List<PendingMessageDto>>>(from, nameof(IEnigmaHub.Pull2), cancellationToken, new PullRequestDto(lastPulledId));
                 if (!pullResult.Success)
@@ -53,25 +54,37 @@ public partial class ConnectionVector
                     _logger.LogError($"Failed to pull pending messages on connection vector {{{Constants.Serilog.ConnectionVectorKey}}}", this);
                     return false;
                 }
-                pendingMessages = pullResult.Data ?? [];
-                var routing = await RoutePageAsync(to, pendingMessages, cancellationToken);
-                if (routing.RoutedUpToId is long routedUpToId)
+                var pendingMessages = pullResult.Data ?? [];
+                if (pendingMessages.Count == 0)
                 {
-                    lastPulledId = routedUpToId;
-                    var confirmation = await ReservedCallAsync<InvocationResultDto<bool>>(from, nameof(IEnigmaHub.Cleanup2), cancellationToken, new CleanupRequestDto(routedUpToId));
+                    break;
+                }
+
+                var routing = await RoutePageAsync(to, pendingMessages, cancellationToken);
+                if (!routing.Answered)
+                {
+                    _logger.LogError($"Failed to route pending messages on connection vector {{{Constants.Serilog.ConnectionVectorKey}}}", this);
+                    return false;
+                }
+
+                lastPulledId = pendingMessages.Max(message => message.Id);
+                if (routing.Taken.Count > 0)
+                {
+                    var confirmation = await ReservedCallAsync<InvocationResultDto<bool>>(from, nameof(IEnigmaHub.Cleanup2), cancellationToken, new CleanupRequestDto(lastPulledId, routing.Taken));
                     if (!confirmation.Success)
                     {
                         _logger.LogError($"Failed to confirm pending messages on connection vector {{{Constants.Serilog.ConnectionVectorKey}}}", this);
                         return false;
                     }
                 }
+                refused += pendingMessages.Count - routing.Taken.Count;
+            }
 
-                if (!routing.AllRouted)
-                {
-                    _logger.LogError($"Failed to route pending message on connection vector {{{Constants.Serilog.ConnectionVectorKey}}}", this);
-                    return false;
-                }
-            } while (pendingMessages.Count > 0);
+            if (refused > 0)
+            {
+                _logger.LogError($"{{Refused}} pending messages were refused on connection vector {{{Constants.Serilog.ConnectionVectorKey}}}; they stay pending.", refused, this);
+                return false;
+            }
             _logger.LogDebug($"Pending messages synchronized on connection vector {{{Constants.Serilog.ConnectionVectorKey}}}.", this);
             return true;
         }
@@ -82,26 +95,21 @@ public partial class ConnectionVector
         }
     }
 
-    // Routes one page to the connection to, in one RouteMessage2 call.
+    // Routes one page to the connection to, in one RouteMessage2 call. Only uuids of this page count, each once.
     private async Task<PageRouting> RoutePageAsync(HubConnection to, List<PendingMessageDto> page, CancellationToken cancellationToken)
     {
-        long? routedUpToId = null;
-        if (page.Count == 0)
-        {
-            return new(null, true);
-        }
         var answer = await ReservedCallAsync<InvocationResultDto<List<RoutingResultDto>>>(to, nameof(IEnigmaHub.RouteMessage2), cancellationToken,
             new RoutingRequest2Dto([.. page.Select(message => new RoutingMessageDto(message.Content, message.Uuid))]));
-        var results = answer.Success ? answer.Data ?? [] : [];
-        for (var i = 0; i < page.Count; i++)
+        if (!answer.Success)
         {
-            if (i >= results.Count || !results[i].Success || results[i].Uuid != page[i].Uuid)
-            {
-                return new(routedUpToId, false);
-            }
-            routedUpToId = page[i].Id;
+            return new(false, []);
         }
-        return new(routedUpToId, true);
+        var sent = page.Select(message => message.Uuid).OfType<string>().ToHashSet();
+        var taken = (answer.Data ?? [])
+            .Where(result => result.Success && result.Uuid is not null && sent.Remove(result.Uuid))
+            .Select(result => (string?)result.Uuid)
+            .ToList();
+        return new(true, taken);
     }
 
     public async Task<bool> SyncMessagesAsync(CancellationToken cancellationToken = default)

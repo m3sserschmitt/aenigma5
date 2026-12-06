@@ -18,13 +18,16 @@
     along with Aenigma.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-using Enigma5.App.Resources.Commands;
-
 namespace Enigma5.App.Hubs.Contracts;
 
 public interface IMessageDispatcher
 {
-    void Dispatch(DeliverMessageCommand command);
+    // Hands a stored message over for delivery to the connection signed in as its destination.
+    void Dispatch(string connectionId, string destination, long id);
+
+    // The lowest id queued or in flight to the connection of a neighbor, or null: the bridge synchronization of that
+    // connection takes only older messages (Pull2), so that a message is not sent twice.
+    long? GetFloor(string connectionId);
 
     // Ends live delivery to a connection that has gone; what was still waiting stays pending.
     void Close(string connectionId);
