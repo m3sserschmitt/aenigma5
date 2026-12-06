@@ -219,26 +219,29 @@ public class StartupConfiguration(IConfiguration configuration)
         serviceProvider.SetupMasterPassphrase();
         configuration.WarnAboutBlacklistsThatNeverMatch(logger);
 
-        StartJobs(configuration);
+        RegisterRecurringJobs(serviceProvider.GetRequiredService<IRecurringJobManager>(), configuration);
     }
 
-    private static void StartJobs(IConfiguration configuration)
+    // The recurring jobs of a node, registered at every start. The network bridge job is among them also on a locked
+    // node: its run only checks the key there, so that a key unlocked from outside the process is noticed and the
+    // node connects to its peers again (Enigma5.Docs, Chapter 11).
+    public static void RegisterRecurringJobs(IRecurringJobManager jobs, IConfiguration configuration)
     {
-        RecurringJob.AddOrUpdate<MediatorHangfireBridge>(
+        jobs.AddOrUpdate<MediatorHangfireBridge>(
             Constants.MessagesCleanupRecurringJob,
             bridge => bridge.Send(
                 new CleanupMessagesCommand(configuration.GetMessageRetentionPeriod(), configuration.GetSentMessageRetentionPeriod())
             ),
             Constants.MessagesCleanupJobInterval
         );
-        RecurringJob.AddOrUpdate<MediatorHangfireBridge>(
+        jobs.AddOrUpdate<MediatorHangfireBridge>(
             Constants.SharedDataCleanupRecurringJob,
             bridge => bridge.Send(
                 new CleanupSharedDataCommand(configuration.GetSharedDataRetentionPeriod())
             ),
             Constants.SharedDataCleanupJobInterval
         );
-        RecurringJob.AddOrUpdate<MediatorHangfireBridge>(
+        jobs.AddOrUpdate<MediatorHangfireBridge>(
             Constants.FilesCleanupRecurringJob,
             bridge => bridge.Send(
                 new CleanupFilesCommand(configuration.GetFilesRetentionPeriod())
@@ -246,10 +249,15 @@ public class StartupConfiguration(IConfiguration configuration)
             Constants.FilesCleanupJobInterval
         );
 
-        RecurringJob.AddOrUpdate<MediatorHangfireBridge>(
+        jobs.AddOrUpdate<MediatorHangfireBridge>(
             Constants.GraphCleanupRecurringJob,
             bridge => bridge.Send(new CleanupGraphCommand()),
             Constants.GraphCleanupJobInterval
+        );
+        jobs.AddOrUpdate<MediatorHangfireBridge>(
+            Constants.InvokeNetworkBridgeRecurringJob,
+            bridge => bridge.Send(new InvokeNetworkBridgeCommand()),
+            Constants.InvokeNetworkBridgeJobInterval
         );
     }
 }

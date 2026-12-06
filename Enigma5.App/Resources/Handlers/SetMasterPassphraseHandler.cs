@@ -52,15 +52,10 @@ public class SetMasterPassphraseHandler(
         return CommandResult.CreateResultSuccess(result);
     }
 
+    // One run at once, so that the node connects to its peers without waiting for the recurring job, which is
+    // registered at startup (StartupConfiguration.RegisterRecurringJobs).
     private static void SendInvokeNetworkBridgeCommand()
-    {
-        RecurringJob.AddOrUpdate<MediatorHangfireBridge>(
-            Constants.InvokeNetworkBridgeRecurringJob,
-            bridge => bridge.Send(new InvokeNetworkBridgeCommand()),
-            Constants.InvokeNetworkBridgeJobInterval
-        );
-        BackgroundJob.Enqueue<MediatorHangfireBridge>(bridge => bridge.Send(new InvokeNetworkBridgeCommand()));
-    }
+    => BackgroundJob.Enqueue<MediatorHangfireBridge>(bridge => bridge.Send(new InvokeNetworkBridgeCommand()));
 
     private async Task UpdateDashboardUIState()
     => await _dashboardUIState.SetPrivateKeyUnlockedAsync(!string.IsNullOrWhiteSpace((await _networkGraph.GetLocalVertexAsync())?.SignedData));
