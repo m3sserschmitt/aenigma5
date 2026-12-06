@@ -50,17 +50,18 @@ public static class ConfigurationExtensions
             return false;
         }
 
-        var matchingBlacklist = blacklists.FirstOrDefault(
-            item => item.Endpoint.MatchUrl(requestLocalIp, httpContext.Connection.LocalPort)
-        );
+        var matchingBlacklists = blacklists
+            .Where(item => item.Endpoint.MatchUrl(requestLocalIp, httpContext.Connection.LocalPort))
+            .ToList();
 
-        if (matchingBlacklist == null)
+        if (matchingBlacklists.Count == 0)
         {
             return true;
         }
 
+        // Every blacklist that matches the endpoint applies: their rules are combined.
         var requestPath = httpContext.Request.Path;
-        return !(matchingBlacklist.Items?.Any(
+        return !matchingBlacklists.Any(blacklist => blacklist.Items?.Any(
             item => requestPath.StartsWithSegments(item.Path)
             && item.Methods.Any(method => string.Equals(method, requestMethod, StringComparison.OrdinalIgnoreCase))
         ) ?? false);
@@ -89,16 +90,17 @@ public static class ConfigurationExtensions
             return false;
         }
 
-        var matchingBlacklist = blacklists.FirstOrDefault(
-            item => item.Endpoint.MatchUrl(requestLocalIp, requestLocalPort.Value)
-        );
+        var matchingBlacklists = blacklists
+            .Where(item => item.Endpoint.MatchUrl(requestLocalIp, requestLocalPort.Value))
+            .ToList();
 
-        if (matchingBlacklist == null)
+        if (matchingBlacklists.Count == 0)
         {
             return true;
         }
 
-        return !(matchingBlacklist.Items?.Any(
+        // Every blacklist that matches the endpoint applies: their rules are combined.
+        return !matchingBlacklists.Any(blacklist => blacklist.Items?.Any(
             item => item.Methods?.Any(method => string.Equals(method, hubInvocationContext.HubMethodName, StringComparison.OrdinalIgnoreCase)) ?? false
         ) ?? false);
     }

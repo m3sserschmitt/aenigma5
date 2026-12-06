@@ -132,9 +132,8 @@ public class ConfigurationExtensionsTests
         Assert.False(Shipped().IsHttpRequestCallAuthorized(request));
     }
 
-    // Known limit: rules for the same endpoint in a second list have no effect.
     [Fact]
-    public void Only_the_first_list_that_matches_the_endpoint_is_used()
+    public void The_rules_of_every_list_that_matches_the_endpoint_apply()
     {
         var configuration = TestConfiguration.Create(
             ("HttpBlacklists:0:Endpoint", Public),
@@ -145,7 +144,25 @@ public class ConfigurationExtensionsTests
             ("HttpBlacklists:1:Items:0:Methods:0", "GET"));
 
         Assert.False(configuration.IsHttpRequestCallAuthorized(Request("GET", "/Dashboard")));
-        Assert.True(configuration.IsHttpRequestCallAuthorized(Request("GET", "/Info")));
+        Assert.False(configuration.IsHttpRequestCallAuthorized(Request("GET", "/Info")));
+        Assert.True(configuration.IsHttpRequestCallAuthorized(Request("GET", "/Vertices")));
+    }
+
+    [Fact]
+    public void A_list_for_every_address_and_a_list_for_one_address_both_apply_to_that_address()
+    {
+        var configuration = TestConfiguration.Create(
+            ("HttpBlacklists:0:Endpoint", "http://0.0.0.0:8080"),
+            ("HttpBlacklists:0:Items:0:Path", "/Dashboard"),
+            ("HttpBlacklists:0:Items:0:Methods:0", "GET"),
+            ("HttpBlacklists:1:Endpoint", Public),
+            ("HttpBlacklists:1:Items:0:Path", "/Info"),
+            ("HttpBlacklists:1:Items:0:Methods:0", "GET"));
+
+        Assert.False(configuration.IsHttpRequestCallAuthorized(Request("GET", "/Dashboard")));
+        Assert.False(configuration.IsHttpRequestCallAuthorized(Request("GET", "/Info")));
+        Assert.False(configuration.IsHttpRequestCallAuthorized(Request("GET", "/Dashboard", localAddress: "10.0.0.1")));
+        Assert.True(configuration.IsHttpRequestCallAuthorized(Request("GET", "/Info", localAddress: "10.0.0.1")));
     }
 
     #endregion
@@ -168,6 +185,20 @@ public class ConfigurationExtensionsTests
     public void A_hub_method_on_another_endpoint_is_allowed()
     {
         Assert.True(Shipped().IsHubMethodCallAuthorized(HubCall(nameof(RoutingHub.TriggerBroadcast), localPort: 8081)));
+    }
+
+    [Fact]
+    public void The_hub_methods_of_every_list_that_matches_the_endpoint_are_refused()
+    {
+        var configuration = TestConfiguration.Create(
+            ("HubBlacklists:0:Endpoint", Public),
+            ("HubBlacklists:0:Items:0:Methods:0", nameof(RoutingHub.TriggerBroadcast)),
+            ("HubBlacklists:1:Endpoint", Public),
+            ("HubBlacklists:1:Items:0:Methods:0", nameof(RoutingHub.Broadcast)));
+
+        Assert.False(configuration.IsHubMethodCallAuthorized(HubCall(nameof(RoutingHub.TriggerBroadcast))));
+        Assert.False(configuration.IsHubMethodCallAuthorized(HubCall(nameof(RoutingHub.Broadcast))));
+        Assert.True(configuration.IsHubMethodCallAuthorized(HubCall(nameof(RoutingHub.Pull2))));
     }
 
     [Fact]
