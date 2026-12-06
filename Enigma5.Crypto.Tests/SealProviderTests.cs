@@ -185,6 +185,22 @@ public class SealProviderTests
         Assert.Equal(-1, SealProvider.GetPKeySize(key));
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(256, true)]
+    [InlineData(0, false)]
+    [InlineData(257, false)]
+    public void A_master_passphrase_is_1_to_256_bytes_long(int length, bool expected)
+    {
+        Assert.Equal(expected, SealProvider.IsValidMasterPassphrase([.. Enumerable.Repeat((byte)'a', length)]));
+    }
+
+    [Fact]
+    public void A_master_passphrase_cannot_contain_a_null_byte()
+    {
+        Assert.False(SealProvider.IsValidMasterPassphrase([(byte)'a', 0, (byte)'b']));
+    }
+
     #endregion
 
     #region Damaged input

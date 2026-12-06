@@ -207,6 +207,32 @@ public sealed class CertificateManagerTests : IDisposable
         Assert.True(await manager.CanSignAsync());
     }
 
+    // 129 characters of 'é' are 258 bytes in UTF-8: few enough characters, too many bytes.
+    [Theory]
+    [InlineData(257, 'a')]
+    [InlineData(129, 'é')]
+    public async Task Setup_refuses_a_passphrase_the_keyring_cannot_hold_before_creating_a_key(int length, char character)
+    {
+        var files = KeyFiles.Empty();
+        var manager = Manager(files);
+
+        Assert.False(await manager.SetupAsync([.. new string(character, length)]));
+
+        Assert.False(File.Exists(files.PrivateKeyPath) && new FileInfo(files.PrivateKeyPath).Length > 0);
+    }
+
+    [Fact]
+    public async Task Setup_with_a_passphrase_of_256_bytes_creates_an_encrypted_key_that_can_sign()
+    {
+        var files = KeyFiles.Empty();
+        var manager = Manager(files);
+
+        Assert.True(await manager.SetupAsync([.. new string('a', 256)]));
+
+        Assert.Contains("ENCRYPTED", File.ReadAllText(files.PrivateKeyPath));
+        Assert.True(await manager.CanSignAsync());
+    }
+
     [Fact]
     public async Task Setup_treats_an_empty_key_file_as_missing_and_writes_the_new_key_into_it()
     {

@@ -142,10 +142,14 @@ public sealed class SealProvider :
     public static int CreatePersistentMasterPassphrase(byte[] passphrase)
     => WithTerminatedCopy(passphrase, Native.CreatePersistentMasterPassphrase);
 
-    // libaenigma reads the passphrase as a zero-terminated string of at most KernelKeyMaxSize bytes.
+    // Whether the keyring can hold the passphrase: libaenigma reads it as a zero-terminated string of 1 to
+    // KernelKeyMaxSize bytes.
+    public static bool IsValidMasterPassphrase(byte[] passphrase)
+    => passphrase.Length > 0 && passphrase.Length <= Constants.KernelKeyMaxSize && Array.IndexOf(passphrase, (byte)0) < 0;
+
     private static int WithTerminatedCopy(byte[] passphrase, Func<byte[], int> create)
     {
-        if (passphrase.Length == 0 || passphrase.Length > Constants.KernelKeyMaxSize || Array.IndexOf(passphrase, (byte)0) >= 0)
+        if (!IsValidMasterPassphrase(passphrase))
         {
             return -1;
         }

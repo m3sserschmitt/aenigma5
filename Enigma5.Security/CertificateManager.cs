@@ -152,8 +152,18 @@ public sealed class CertificateManager(
             var passphraseBytes = Encoding.UTF8.GetBytes(passphraseChars);
             try
             {
-                return passphraseChars.Length == 0 ? await GenerateKeysAsync(passphraseChars)
-                : await GenerateKeysAsync(passphraseChars) && await CreateMasterPassphraseAsync(passphraseBytes);
+                if (passphraseChars.Length == 0)
+                {
+                    return await GenerateKeysAsync(passphraseChars);
+                }
+                // Checked before a new key is created with it: a key encrypted with a passphrase that the keyring
+                // refuses could never be unlocked.
+                if (!SealProvider.IsValidMasterPassphrase(passphraseBytes))
+                {
+                    _logger.LogWarning("The passphrase is not used: it must be 1 to {MaxBytes} bytes long in UTF-8, without a null character.", Crypto.Constants.KernelKeyMaxSize);
+                    return false;
+                }
+                return await GenerateKeysAsync(passphraseChars) && await CreateMasterPassphraseAsync(passphraseBytes);
             }
             finally
             {
