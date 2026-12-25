@@ -95,7 +95,7 @@ configuration of another server in
 already uses.
 .TP
 .B \-h
-Display usage information and exit.
+Display usage information and exit with status 1.
 .SH INTERACTIVE PROMPTS
 This script is not fully unattended.
 .IP \(bu 2
@@ -126,20 +126,35 @@ and
 .I /etc/openvpn/dh.pem
 are copied from the PKI only when they are missing, so files replaced by
 the operator are kept. Running the script again for a domain whose server
-certificate is already issued stops with an error before anything is
-changed.
+certificate is already issued stops with an error before the certificate
+or the server configuration is changed. The steps before that check are
+still done: the packages are installed or updated, the service user and
+the directories are created if missing, an unfinished CA is completed or
+built again, and missing DH parameters,
+.I ca.crt
+and
+.I dh.pem
+are created.
 .SH EXIT STATUS
 .TP
 .B 0
-Success; the server certificate was issued (or already existed for a
-previously provisioned domain, per below) and the
+Success; a new server certificate was issued and the
 .B openvpn@
 service was started.
 .TP
 .B 1
 Invoked without root privileges, called with insufficient or invalid
-arguments, or a certificate already exists for the given
+arguments, an interface name that is not valid or is already used by
+another server configuration, a CA that was completed before but whose
+certificate is missing from the PKI, or a certificate already exists for
+the given
 .IR DOMAIN .
+.PP
+Any other command that fails, for example
+.B apt-get
+or
+.BR easyrsa ,
+ends the script with that command's exit status.
 .SH FILES
 .TP
 .I /etc/openvpn/easy-rsa
@@ -197,4 +212,4 @@ CA private key is passphrase-protected.
 .BR easyrsa (1),
 .BR systemctl (1)
 .SH AUTHOR
-Romulus-Emanuel Ruja <romulus.rujas@aenigma.ro>
+Romulus-Emanuel Ruja <romulus.ruja@aenigma.ro>

@@ -61,7 +61,7 @@ UDP port the VPN server listens on, e.g.
 Must match the port the server was provisioned with. Required.
 .TP
 .B \-h
-Display usage information and exit.
+Display usage information and exit with status 1.
 .SH PREREQUISITES
 Before running
 .BR aenigma-vpn-client ,
@@ -85,8 +85,9 @@ certificate was issued):
 .RE
 .PP
 .B aenigma-vpn-client
-verifies each of these files is present before making any changes, and
-exits with a clear error naming the missing file if one is not found.
+installs OpenVPN and then verifies each of these files is present before
+it changes any configuration, and exits with a clear error naming the
+missing file if one is not found.
 .SH EXIT STATUS
 .TP
 .B 0
@@ -147,4 +148,4 @@ rewrites an equivalent configuration file, and restarts the service.
 .BR openvpn (8),
 .BR systemctl (1)
 .SH AUTHOR
-Romulus-Emanuel Ruja <romulus.rujas@aenigma.ro>
+Romulus-Emanuel Ruja <romulus.ruja@aenigma.ro>

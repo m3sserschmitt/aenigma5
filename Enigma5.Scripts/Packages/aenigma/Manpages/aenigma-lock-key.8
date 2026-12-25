@@ -35,6 +35,12 @@ service account.
 will interactively prompt for the new encryption passphrase (and its
 confirmation) during the operation. This script is not suitable for
 unattended/non-interactive use as written.
+.PP
+The passphrase is not limited in length here, but the node accepts only
+passphrases of 1 to 256 bytes in UTF-8. A key encrypted with a longer
+passphrase cannot be unlocked on the dashboard; it has to be decrypted with
+.BR aenigma-unlock-key (8)
+first.
 .SH FILES
 .TP
 .I /var/lib/aenigma/private-key.pem
@@ -76,10 +82,8 @@ first prompt for the existing passphrase to decrypt it, then prompt again
 for the new one to re-encrypt it \(em effectively allowing this script to
 also be used to change an existing passphrase.
 .IP \(bu 2
-There is no corresponding "unlock" step provided by this script; removing
-encryption from the key requires a separate, explicit
-.BR openssl (1)
-invocation outside of this tool.
+This script only encrypts the key; to remove the encryption again, use
+.BR aenigma-unlock-key (8).
 .IP \(bu 2
 .B umask 077
 is set for the duration of the script, so the temporary locked-key file is
@@ -88,7 +92,8 @@ created with owner-only access even before the explicit
 call runs.
 .SH SEE ALSO
 .BR aenigma-keys (8),
+.BR aenigma-unlock-key (8),
 .BR openssl (1),
 .BR umask (2)
 .SH AUTHOR
-Romulus-Emanuel Ruja <romulus.rujas@aenigma.ro>
+Romulus-Emanuel Ruja <romulus.ruja@aenigma.ro>
