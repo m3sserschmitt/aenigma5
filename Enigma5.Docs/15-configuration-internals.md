@@ -75,22 +75,25 @@ The check does not judge values that can be read. A negative period or a very sh
 ## 15.4 Defaults in the code and in the file
 
 Each helper has a default that is used when the setting is missing. Table 15.2 lists all settings
-with this default and with the value in the shipped `appsettings.json`.
+with this default and with the value in the repository's `Enigma5.App/appsettings.json`. The file
+installed by the Debian package differs in the paths (key files, database, uploads and logs
+under `/var/lib/aenigma`, `/srv/aenigma` and `/var/log/aenigma`), in the log level (`Warning`
+instead of `Debug`) and in having no `/Jobs` rule (Appendix A).
 
 **Table 15.2:** Settings, their defaults, and when they are read.
 
-| Setting | Default in the code | Value in the shipped file | Read |
+| Setting | Default in the code | Value in `Enigma5.App/appsettings.json` | Read |
 |---|---|---|---|
 | `ConnectionStrings:`<br>`DbConnectionString` | `data source=`<br>`aenigmaDb.sqlite` | `data source=`<br>`aenigmaDb.sqlite` | When a database context is created |
 | `DbProvider` | `Sqlite` | `Sqlite` | At startup |
 | `Kestrel:EndPoints:Http:Url` | Not set | `http://127.0.0.1:8080` | At startup; when the bridge connects |
 | `Kestrel:EndPoints:`<br>`HttpControl:Url` | Not set | `http://127.0.0.1:8081` | At startup; when the bridge connects |
-| `HttpBlacklists`,<br>`HubBlacklists` | Empty | Two rules (Chapter 14) | At every request or hub call |
+| `HttpBlacklists`,<br>`HubBlacklists` | Empty | Four rules: three HTTP rules (`/Dashboard`, `/_blazor`, `/Jobs`) and one hub rule (`TriggerBroadcast`); the Debian file has the same without `/Jobs` (Chapter 14) | At every request or hub call |
 | `Hostname`, `OnionService` | Not set | Not set | At each use |
-| `Socks5Proxy` | `socks5://127.0.0.1:9050` | `socks5://127.0.0.1:9050` | When the bridge connects to an onion address |
+| `Socks5Proxy` | `socks5://127.0.0.1:9050` | `socks5://127.0.0.1:9050` | When the bridge creates a connection vector to an onion address |
 | `KeySource` | `File` | `File` | At startup |
 | `PassphraseSource` | `Dashboard` | `Dashboard` | At startup |
-| `PassphrasePersistence` | `Persistent` | `Persistent` | At each key setup |
+| `PassphrasePersistence` | `Persistent` | `Persistent` | At every use of the keyring: the key setup, and each time the key is opened to sign or decrypt |
 | `PrivateKeyPath`,<br>`PublicKeyPath` | `private-key.pem`,<br>`public-key.pem` | `private-key.pem`,<br>`public-key.pem` | When a key is read |
 | `AzureVaultUrl`,<br>`PassphrasePath` | Not set | Not set | Used by the Azure key source only (Chapter 6) |
 | `WebContentDirectory` | `./` | `./` | At each use |
@@ -135,7 +138,10 @@ an effect depends on when the code reads the setting (the last column of Table 1
 - Settings read **at each use** take effect at once. This holds for the blacklists
   (Chapter 14) and for `Hostname` as returned by `GET /Info`.
 - Settings read **at startup** need a restart. This covers the choice of key source and passphrase
-  source, the database, the two size limits and the retention periods. The retention periods are
+  source, `DbProvider`, the two size limits and the retention periods. The connection string is
+  read each time a database context is created, so new reads and writes use a changed value at
+  once; but the tables of a new database are created only by the migration at startup, so moving
+  to another database file still needs a restart. The retention periods are
   read when the cleanup jobs are registered, and the values are stored with the jobs (Chapter 17).
 
 A value can be used in more than one place, and not all places see a change at the same time. The
@@ -166,15 +172,20 @@ configuration. Table 15.4 lists the most important ones.
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `MessagesPageSize` | 20 | Messages per `Pull2` page and per `Pull` call; also the largest number of payloads in one `RouteMessage` call (Chapter 9). |
+| `MessagesPageSize` | 20 | Messages per `Pull2` page and per `Pull` call, the largest number of messages in one `RouteMessage2` or `RouteMessage` call and of `uuids` in one `Cleanup2` call, and the size of a page a delivery queue reads and sends (Chapter 9). |
 | `MaxOnionSize` | 16,384 | Largest length of one onion that is accepted, in base64 characters (Chapter 5). |
-| `SignalRMaximum`<br>`ReceiveMessageSize` | 364,544 | Largest hub message, in bytes (356 KiB): room for `MessagesPageSize` onions of `MaxOnionSize` in the worst case of JSON serialization (Chapter 5). |
+| `SignalRMaximum`<br>`ReceiveMessageSize` | 364,544 | Largest hub message, in bytes (356 KiB): room for `MessagesPageSize` onions of `MaxOnionSize`, with their `uuids`, at the expected size of their JSON form. This is not a bound: a page of payloads made mostly of `+` or `/`, which JSON escapes, can exceed it (Chapter 5). |
 | `MinPublicKeySize`<br>`MaxPublicKeySize` | 2,048<br>4,096 | Accepted sizes of a caller's RSA key, in bits; the largest is the size `MaxOnionSize` is calculated for (Chapter 5). |
 | `MaxPublicKeyLength` | 2,048 | Longest text of a public key, in characters. |
 | `AuthTokenSize` | 64 | Size of the sign-in nonce, in bytes (Chapter 8). |
 | `DefaultVertexBroadcast`<br>`MinimumPeriod` | 6 minutes | Shortest time before an unchanged vertex is accepted again (Chapter 10). |
-| `SignalRKeepAliveInterval`<br>`SignalRClientTimeoutInterval`<br>`SignalRHandshakeTimeout` | 20 s<br>90 s<br>15 s | Timing of hub connections. |
+| `SignalRKeepAliveInterval`<br>`SignalRClientTimeoutInterval`<br>`SignalRServerTimeoutInterval`<br>`SignalRHandshakeTimeout` | 20 s<br>90 s<br>90 s<br>15 s | Timing of hub connections; the server timeout is the one the bridge's connections use (Chapters 7, 11). |
 | `SignalRReconnectDelays` | 2, 4, 8, 16 s | Waiting times before the bridge tries to connect again (Chapter 11). |
+| `MessageDeliveryTimeout` | 90 s | How long a node waits for a neighbor to answer a page of messages from its delivery queue (Chapter 9). |
+| `LiveDeliveryNeighborQueueSize`<br>`LiveDeliveryClientQueueSize` | 100,000<br>200 | Messages that may wait in the delivery queue of a neighbor's or a client's connection (Chapter 9). |
+| `LiveDeliveryWorkersPerConnection` | 4 | Pages in flight at once to the connection of a neighbor (Chapter 9). |
+| `BridgeCallTimeout` | 90 s | Time limit of every call of the network bridge, also starting and stopping a connection (Chapter 11). |
+| `BridgeMaxCallsPerConnection`<br>`BridgeReservedCallsPerConnection` | 20<br>4 | Calls the bridge may have in flight on one connection, and how many of them are kept for its own calls (Chapter 11). |
 | `...JobInterval` | Every 5 minutes | Schedule of the background jobs (Chapter 17). |
 
 The constants also hold the paths of the HTTP endpoints and of the hub, the names of the

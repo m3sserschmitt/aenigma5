@@ -65,9 +65,17 @@ cd ./Enigma5.Scripts
 sudo apt-get update
 sudo apt-get install openssl cmake g++ libssl-dev libkeyutils-dev
 
+# build-libs.sh also cross-compiles for arm64 (Debian; on Ubuntu, see the libaenigma README)
+sudo dpkg --add-architecture arm64
+sudo apt-get update
+sudo apt-get install gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libssl-dev:arm64 libkeyutils-dev:arm64
+
 ./build-libs.sh
 cd ..
 ```
+
+On Ubuntu, the arm64 packages come from a separate archive; the steps are in
+[`Libaenigma7/README.md`](./Libaenigma7/README.md).
 
 Now the application can be compiled and launched from `./Enigma5.App` directory.
 
@@ -195,7 +203,10 @@ requests, and the `/_blazor` connection the dashboard page uses, will be blocked
 when the app runs in the `Development` environment (`run-dev.sh`), where it can be opened at
 [http://localhost:8081/Jobs](http://localhost:8081/Jobs). Similarly we can define other rules
 and control who can access what. The `Endpoint` must be written with an IP address (not a host name such as
-`localhost`), otherwise the rule never applies and a warning is logged at startup.
+`localhost`), otherwise the rule never applies and a warning is logged at startup. `0.0.0.0` and `[::]`
+stand for every address on their port, and every list that matches an endpoint applies. A warning is
+also logged when a list covers only part of the endpoint it should protect, for example a list for
+`127.0.0.1:8080` while the node listens on `0.0.0.0:8080`.
 
 ---
 
@@ -250,8 +261,9 @@ not use it.
 ```
 
 This property controls the location from which the keys will be retrieved. Valid values
-are at this point are `File` (local filesystem) and `Azure`
-(to read the keys from Azure Key Vault).
+are at this point are `File` (local filesystem) and `Azure`. With `Azure`, only the public
+key is read from Azure Key Vault; the private key is still read from the file at
+`PrivateKeyPath`. The Azure key source is only partly implemented and planned for removal.
 
 ---
 
@@ -279,8 +291,7 @@ Vault to store secrets.
 "PrivateKeyPath": "private-key.pem"
 ```
 
-Private key path on local filesystem (if using `"KeySource": "File"`) or Azure Key Vault
-secret name (if using `"KeySource": "Azure"`). By default the private key will be retrieved
+Private key path on the local filesystem, for both key sources. By default the private key will be retrieved
 from `./Enigma5.App` directory.
 
 ```json
@@ -303,10 +314,12 @@ use and can be null.
 "PassphrasePersistence": "Persistent"
 ```
 
-This property controls for how long the private key protection passphrase will persist in
-memory. Valid values are `Ephemeral` (private key protection required at every restart) or
-`Persistent` (passphrase will survive across restarts). When using `Persistent`, Kernel
-Key Retention System will be used to cache the private key protection passphrase.
+This property controls for how long the private key protection passphrase is kept. In both
+modes it is kept in the kernel keyring (Kernel Key Retention System); the node itself keeps only
+short-lived copies, made while the key is unlocked (Enigma5.Docs, Chapter 6):
+`Ephemeral` uses the keyring of the node's key thread, so the passphrase is needed again at
+every restart, and `Persistent` uses the user's persistent keyring, so the passphrase survives
+restarts.
 
 ---
 
@@ -361,8 +374,9 @@ Controls for how long uploaded files will be retained until permanently deleted.
 "SharedDataMaxSize": 16384
 ```
 
-Controls the maximum size in bytes that will be accepted for uploaded shared data.
-default is 16KB.
+Controls the maximum size in bytes of the whole request body that uploads shared data. The body
+also holds the public key and the base64-encoded signed data, so with a 4096-bit key about 11 KB
+of data fit in the default of 16KB.
 
 ---
 
@@ -480,9 +494,11 @@ A node that connected to this one, without being in this node's own list, is sho
 `incoming` peer.
 
 Locking the key of a node closes the connections that node opened to its peers, and those peers
-show it as `Disconnected` at once. Nodes that connected *to* it are not told: they keep their
-connection and keep showing the locked node as `Connected`, although a locked node cannot route
-messages. Unlock the key to restore normal operation; nothing has to be done on the other nodes.
+show it as `Disconnected` at once. Nodes that connected *to* it notice the lock at their next run
+of the bridge, within five minutes (about ten for a key locked from outside the node, for example
+with `aenigma-lock-key`), and then show it as `Disconnected` too. Unlock the key to
+restore normal operation; nothing has to be done on the other nodes, which connect again by
+themselves.
 
 ### License
 

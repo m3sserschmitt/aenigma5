@@ -21,7 +21,7 @@ from the dashboard or from other handlers.
 | `shared-data-cleanup` | `CleanupSharedDataCommand` | At startup | Deletes old shared data (Chapter 12). |
 | `files-cleanup` | `CleanupFilesCommand` | At startup | Deletes old files and their records (Chapter 12). |
 | `graph-cleanup` | `CleanupGraphCommand` | At startup | Removes expired and unlisted vertices from the network graph (Chapter 10). |
-| `invoke-network-bridge` | `InvokeNetworkBridgeCommand` | After a successful key setup | Starts the network bridge (Chapter 11). |
+| `invoke-network-bridge` | `InvokeNetworkBridgeCommand` | At startup | Starts the network bridge (Chapter 11). |
 
 All five jobs run every five minutes. Their names and schedules are constants in
 `Enigma5.App.Common/Constants.cs` and cannot be configured.
@@ -40,7 +40,8 @@ Hangfire is set up by `SetupHangfire` in `Enigma5.App/Extensions/ServiceCollecti
 
 ## 17.3 Observing jobs
 
-Every run of a job is written to the log (Chapter 18).
+Every run of a job is written to the log as a `Debug` event (Chapter 18), so at the package's
+`Warning` limit a run that succeeds leaves no trace.
 
 In the `Development` environment, the node also maps Hangfire's own web page at `/Jobs`. It shows
 the repeating jobs with their schedule, their last and next run, and the history of single
@@ -73,7 +74,7 @@ A job is registered with an expression that names this method and its argument, 
 **Listing 17.2:** Registration of a repeating job (shortened).
 
 ```csharp
-RecurringJob.AddOrUpdate<MediatorHangfireBridge>(
+jobs.AddOrUpdate<MediatorHangfireBridge>(        // jobs: the IRecurringJobManager
     Constants.MessagesCleanupRecurringJob,
     bridge => bridge.Send(new CleanupMessagesCommand(
         configuration.GetMessageRetentionPeriod(),
@@ -97,8 +98,8 @@ scope.
 
 ## 17.5 The cleanup jobs
 
-`StartJobs` in `StartupConfiguration` registers the four cleanup jobs at the end of the startup
-(Chapter 4). They run whether the node is locked or unlocked, because they need no key.
+`StartupConfiguration.RegisterRecurringJobs` registers the four cleanup jobs, together with the
+network bridge job, at the end of the startup (Chapter 4). They run whether the node is locked or unlocked, because they need no key.
 
 **Table 17.2:** What the cleanup jobs delete.
 
@@ -122,19 +123,20 @@ later (Chapter 9).
 
 ## 17.6 The network bridge job
 
-The bridge job is registered later than the others. `SetMasterPassphraseHandler` registers it when
-a key setup has succeeded, that is, when the node becomes unlocked (Chapter 4). At the same moment
-it queues one extra run, so that the bridge starts at once and not up to five minutes later.
+The bridge job is registered at startup with the others (`StartupConfiguration.RegisterRecurringJobs`),
+also on a node that starts locked. When a key setup has succeeded, that is, when the node becomes
+unlocked, `SetMasterPassphraseHandler` queues one extra run, so that the bridge starts at once and
+not up to five minutes later (Chapter 4).
 
 Each run sends an `InvokeNetworkBridgeCommand`. Its handler loads the stored peers into the
 dashboard state and starts the bridge (Chapters 11 and 16). A run of the bridge on a node where all
 peers are already connected does little: it finds nothing to connect and moves the messages that
 are waiting.
 
-The job is not removed when the node is locked again. It keeps running every five minutes, but
-each run first checks whether the private key can be used, and does nothing if it cannot
-(Chapter 11). Keeping the job has a purpose: when the key becomes usable again, the next run
-connects the node to its peers without any further action.
+The job also runs while the node is locked. Each run first checks whether the private key can be
+used, and does nothing more if it cannot (Chapter 11). When the key becomes usable again, also by
+an unlock from outside the node, the next run connects the node to its peers without any further
+action.
 
 ## 17.7 Timing
 
@@ -155,8 +157,7 @@ has succeeded, so Hangfire does not repeat it. The work is simply tried again at
 run, five minutes later.
 
 **Restarts.** Because the storage is in memory, all schedules are lost when the node stops. They
-are registered again at the next start: the cleanup jobs always, the bridge job after the key setup
-has succeeded. No run is made up for the time the node was down. This does no harm, since every
+are registered again at the next start, all five of them. No run is made up for the time the node was down. This does no harm, since every
 cleanup run deletes everything that is too old at that moment.
 
 **One process.** In-memory storage belongs to one process. Jobs are not shared between nodes.
@@ -166,8 +167,9 @@ cleanup run deletes everything that is too old at that moment.
 1. Write the work as a MediatR command and handler. Give the command public properties for its
    arguments, so that it can be stored as JSON.
 2. Add constants for the job name and the schedule to `Constants.cs`.
-3. Register the job with `RecurringJob.AddOrUpdate<MediatorHangfireBridge>`, in `StartJobs` if it
-   needs no key, or next to the bridge job if it does.
+3. Register the job with `AddOrUpdate<MediatorHangfireBridge>` in
+   `StartupConfiguration.RegisterRecurringJobs`. A job that needs the key must check it at each run,
+   as the bridge does.
 4. Keep in mind that the command's arguments are fixed at registration (Section 17.4). If the job
    must see changed settings, let the handler read them from `IConfiguration` when it runs.
 5. Let database changes pass through `IDbWriter` (Chapter 13).
@@ -175,7 +177,8 @@ cleanup run deletes everything that is too old at that moment.
 ## 17.10 Summary
 
 Five Hangfire jobs run every five minutes. Three of them delete old messages, shared data and
-files, one removes old vertices from the network graph, and the fifth starts the network bridge and exists only after the node has been unlocked. A job
+files, one removes old vertices from the network graph, and the fifth starts the network bridge, also on a
+locked node, where a run only checks the key. A job
 holds no logic: `MediatorHangfireBridge` sends one MediatR command, and each run has its own
 services, like a request. Job arguments, among them the retention periods, are fixed when a job is
 registered. Schedules are kept in memory and are registered again at every start. A failing handler

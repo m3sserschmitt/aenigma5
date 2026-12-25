@@ -154,7 +154,8 @@ Returns the local node's own vertex object.
 
 | Status | Description |
 |--------|-------------|
-| `200`  | Returns a [`VertexDto`](#vertexdto) |
+| `200`  | Returns a [`VertexDto`](#vertexdto). While the node is locked, the vertex has no `publicKey` and no `signedData` (both are left out of the JSON) |
+| `404`  | The node has no local vertex yet, for example right after startup or when the key setup failed early |
 | `500`  | Internal Server Error |
 
 ---
@@ -246,7 +247,7 @@ Increments a file's current access count. When the current access count reaches 
 
 | Property     | Type    | Default | Description |
 |--------------|---------|---------|-------------|
-| `publicKey`  | string  | —       | Public key of the user creating the shared data, in PEM format |
+| `publicKey`  | string  | —       | Public key of the user creating the shared data: one PEM block labelled `PUBLIC KEY` (not `RSA PUBLIC KEY`), holding an RSA key of 2048 to 4096 bits, at most 2048 characters; any other key is refused |
 | `signedData` | string  | —       | Shared data with an attached signature, in base64 format |
 | `accessCount`| integer | `1`     | Maximum number of times the data can be retrieved |
 

@@ -23,12 +23,12 @@ message delivery, and network graph updates.
 
 | | |
 |---|---|
-| Reconnect support | Enabled — a short window of recent activity (~1 MiB) can be recovered after a brief disconnect |
+| Reconnect support | No stateful reconnect: a client that reconnects gets a new connection and must sign in again |
 | Keep-alive interval | 20 seconds |
 | Timeout | 90 seconds of silence from either side |
 | Handshake timeout | 15 seconds |
-| Reconnect backoff | 2s → 4s → 8s → 16s |
-| Maximum incoming message size | 364,544 bytes (356 KiB); larger messages are dropped without a reply |
+| Reconnect backoff (used by the node's own bridge) | 2s → 4s → 8s → 16s |
+| Maximum incoming message size | 364,544 bytes (356 KiB); a larger message makes the server close the connection with an error (sign in again on a new connection) |
 
 ---
 
@@ -56,11 +56,11 @@ can be disabled per listener via the `HubBlacklists` configuration section.
 **How it's evaluated:**
 - No `HubBlacklists` entries at all → every action is allowed on every listener.
 - Each entry's `Endpoint` is matched against the listener a connection actually came in on.
-An `Endpoint` of `0.0.0.0` matches any listener sharing that port, regardless of address.
+An `Endpoint` of `0.0.0.0` or `[::]` matches any listener sharing that port, regardless of address.
 - A connection on a listener with no matching entry is unrestricted.
-- A connection on a listener with a matching entry is blocked only from the specific
-actions listed under that entry's `Items[].Methods` (case-insensitive) — everything else on
-that listener remains available.
+- A connection on a listener with matching entries is blocked only from the specific
+actions listed under the `Items[].Methods` of every matching entry (case-insensitive) —
+everything else on that listener remains available.
 - If the server can't determine which listener a connection came in on, the action is
 refused as a safety fallback, independent of any entry actually matching.
 
@@ -87,9 +87,12 @@ Issues a random one-time challenge tied to the connection, to be signed and retu
 |---|---|
 | Success | Returns a base64-encoded challenge of 64 cryptographically random bytes |
 | Failure | `Failed to generate authentication Nonce due to internal errors.` |
+| Failure | `Internal error` |
 
 **Notes:**
-- Requesting a new challenge clears any sign-in progress the connection already had.
+- Requesting a new challenge clears any sign-in progress the connection already had, and signs
+  the connection out if it was signed in: from then on it receives no live deliveries until it
+  signs in again.
 - A challenge is single-use: every `Authenticate` call consumes it, whether it succeeds or
   fails. Request a new challenge before each sign-in attempt.
 
@@ -106,12 +109,16 @@ Completes sign-in by verifying a signed challenge against a public key.
 | Outcome | Description |
 |---|---|
 | Success | Returns `true` |
+| Failure | `Invalid data provided for method invocation.` (missing or `null` request) |
 | Failure | `Authentications Nonce signature could not be verified.` |
 | Failure | `One or more required properties not provided.` |
 | Failure | `One or more properties not in correct format.` |
+| Failure | `Internal error` |
 
-The first failure message is returned for every rejected sign-in, including when no challenge
-is pending (none was requested, or it was already consumed by an earlier attempt).
+`Authentications Nonce signature could not be verified.` is returned for every rejected sign-in
+of a well-formed request, whatever the reason, including when no challenge is pending (none was
+requested, or it was already consumed by an earlier attempt). The other messages report a request
+that is missing, incomplete or malformed.
 
 **Notes:**
 - On success, the connection remains signed in as that identity for as long as it stays open.
@@ -169,6 +176,11 @@ To page through all pending messages, start with `infId` set to `null`, then pas
 last message received until an empty page is returned. Pulling does not mark messages as
 delivered; call [`Cleanup2`](#cleanup2) with the `id` of the last message received for that.
 
+On the connection of a graph neighbor (another node's bridge), `Pull2` and `Pull` return only
+messages older than any that the node still has queued or in flight for that connection, so that
+a message is normally not sent twice. A message can still arrive twice in a few cases, for example
+when a delivery is answered after the node stopped waiting for it; recognize repeats by `uuid`.
+
 **Request Payload** — [`PullRequestDto`](#pullrequestdto)
 
 **Responses**
@@ -176,6 +188,7 @@ delivered; call [`Cleanup2`](#cleanup2) with the `id` of the last message receiv
 | Outcome | Description |
 |---|---|
 | Success | Returns an array of [`PendingMessageDto`](#pendingmessagedto) |
+| Failure | `Invalid data provided for method invocation.` (missing or `null` request) |
 | Failure | `One or more properties have invalid values.` (negative `infId`) |
 | Failure | `Internal error` |
 | Failure | `Authentication required` |
@@ -187,9 +200,11 @@ delivered; call [`Cleanup2`](#cleanup2) with the `id` of the last message receiv
 > Use `Cleanup2` instead. Will be removed in a future version.
 
 Marks the signed-in identity's pending messages as delivered, up to the highest message `id`
-that `Pull` or `Pull2` has returned **on the same connection**. Messages that were not returned on
-this connection, including messages that arrived after the last pull, stay pending. If nothing has
-been pulled on this connection, nothing is marked. Requires sign-in.
+that `Pull` or `Pull2` has returned **on the same connection**. Messages with a higher `id`,
+including messages that arrived after the last pull, stay pending. The limit is only an upper
+bound: pending messages with a lower `id` are marked too, even those that were skipped by pulling
+with a larger `infId`. If nothing has been pulled on this connection, nothing is marked. Requires
+sign-in.
 
 **Request Payload** — none
 
@@ -208,9 +223,15 @@ been pulled on this connection, nothing is marked. Requires sign-in.
 Marks the signed-in identity's pending messages with an `id` up to and including `supId` as
 delivered. Pass the `id` of the last message received from `Pull2`. Requires sign-in.
 
+With `uuids`, only the messages up to `supId` that have one of these `uuid` values are marked; the
+others stay pending. The node's bridge uses this to confirm only the messages the other node has
+taken.
+
 `supId` is capped at the highest message `id` that `Pull` or `Pull2` has returned on the same
-connection, so messages the connection has not received are never marked, even if a larger
-`supId` is sent. If nothing has been pulled on this connection, nothing is marked.
+connection, so messages with a higher `id` are never marked, even if a larger `supId` is sent. The
+cap is only an upper bound: without `uuids`, every pending message up to it is marked, also one that
+was skipped by pulling with a larger `infId`. If nothing has been pulled on this connection,
+nothing is marked.
 
 **Request Payload** — [`CleanupRequestDto`](#cleanuprequestdto)
 
@@ -219,14 +240,55 @@ connection, so messages the connection has not received are never marked, even i
 | Outcome | Description |
 |---|---|
 | Success | Returns `true` |
+| Failure | `Invalid data provided for method invocation.` (missing or `null` request) |
 | Failure | `One or more required properties not provided.` (missing `supId`) |
-| Failure | `One or more properties have invalid values.` (negative `supId`) |
+| Failure | `One or more properties have invalid values.` (negative `supId`, or `uuids` empty or with more than 20 items) |
+| Failure | `One or more properties not in correct format.` (a `uuid` that is not a GUID) |
+| Failure | `The same uuid was given for more than one message.` |
 | Failure | `Internal error` |
 | Failure | `Authentication required` |
 
 ---
 
-### `RouteMessage`
+### `RouteMessage2`
+
+Forwards up to 20 encrypted messages toward their destination, each with its own `uuid`, and
+answers for each message whether it was taken. Requires sign-in. Use it instead of `RouteMessage`.
+
+**Request Payload** — [`RoutingRequest2Dto`](#routingrequest2dto)
+
+**Responses**
+
+| Outcome | Description |
+|---|---|
+| Success | Returns an array of [`RoutingResultDto`](#routingresultdto), one per message, in the order of the request |
+| Failure | `Invalid data provided for method invocation.` |
+| Failure | `One or more required properties not provided.` (no `messages`, or a message without `payload`) |
+| Failure | `Too many payloads for one request.` |
+| Failure | `One or more payloads exceed the maximum onion size.` |
+| Failure | `One or more properties not in correct format.` (a payload that is not base64, or a `uuid` that is not a GUID) |
+| Failure | `The same uuid was given for more than one message.` |
+| Failure | `Relays must give the uuid of every message.` |
+| Failure | `Failed to route or store message.` |
+| Failure | `Authentication required` |
+
+**Notes:**
+- Each message is decrypted one layer and stored for its next address. A message counts as taken
+  (`success: true`) when the node has stored it, or had already stored a message with the same
+  `uuid`; so a call repeated after a lost answer stores nothing twice. A message whose onion cannot
+  be decrypted is answered with `success: false`, and the others are still processed.
+- A message without `uuid` gets a new one from the node, returned in its result. Give a `uuid` for
+  every message if the call may be repeated.
+- If the next address is connected, the message is also queued for delivery to it (see
+  [Server-to-Client Messages](#server-to-client-messages)); otherwise it waits for `Pull2`.
+- A caller whose address is a graph neighbor of the node (another relay) must give the `uuid` of
+  every message.
+
+---
+
+### `RouteMessage` — Deprecated
+
+> Use `RouteMessage2` instead. Will be removed in a future version.
 
 Forwards one or more encrypted message payloads toward their destination. Requires sign-in.
 
@@ -250,9 +312,9 @@ Forwards one or more encrypted message payloads toward their destination. Requir
 
 **Notes:**
 - A single request can batch up to 20 payloads; each is decrypted one layer and routed
-  independently — one failing doesn't stop the rest. A recipient who's currently connected
-  receives the message immediately in addition to it being saved; otherwise it's saved only, for
-  later retrieval via `Pull2`.
+  independently — one failing doesn't stop the rest, but the call then reports failure, and the
+  caller cannot tell which payloads were stored. If the next address is connected, the message is
+  also queued for delivery to it; otherwise it's saved only, for later retrieval via `Pull2`.
 - `uuid` tracks one message and lets nodes recognize a message they have already received. It may
   only be sent with exactly one payload and must be a GUID. With several payloads, `uuid` must be
   omitted; the node then assigns a new `uuid` to each message.
@@ -274,6 +336,7 @@ Accepts and forwards an adjacency update from a peer. Requires sign-in.
 | Outcome | Description |
 |---|---|
 | Success | Returns `true` |
+| Failure | `Invalid data provided for method invocation.` (missing or `null` request) |
 | Failure | `Failed to handle vertex broadcast; it will not be forwarded to other nodes.` |
 | Failure | `Vertex broadcast could not be received by some of the neighbors.` |
 | Failure | `One or more required properties not provided.` |
@@ -285,7 +348,8 @@ Accepts and forwards an adjacency update from a peer. Requires sign-in.
 
 ### `TriggerBroadcast`
 
-Adds the given addresses to this node's own neighbor list, re-signs the node's graph entry and
+Adds those of the given addresses that have a session on this node right now to its own neighbor
+list (the others are left out without an error), re-signs the node's graph entry and
 broadcasts it to its neighbors. Requires sign-in.
 
 This method is meant for the node itself: its network bridge calls it through the control
@@ -300,7 +364,8 @@ configuration, and clients should not call it.
 | Outcome | Description |
 |---|---|
 | Success | Returns `true` |
-| Failure | `Broadcast will not be triggered because validation failures or no changes required to local neighborhood.` *(soft warning, not a hard error)* |
+| Failure | `Invalid data provided for method invocation.` (missing or `null` request) |
+| Failure | `Broadcast will not be triggered because validation failures or no changes required to local neighborhood.` *(soft warning, not a hard error; returned when the node could not sign a new vertex, for example while it is locked, and not when nothing changed)* |
 | Failure | `Failed to trigger broadcast or some neighbors were not able to receive.` |
 | Failure | `One or more properties not in correct format.` |
 | Failure | `Authentication required` |
@@ -312,10 +377,14 @@ configuration, and clients should not call it.
 The server also invokes methods on connected clients. A client registers handlers for them on
 its hub connection (for example `connection.On<RoutingRequestDto>("RouteMessage", ...)`).
 
+Stored messages are delivered from a queue per connection. A client gets them one per
+`RouteMessage` call; another node's bridge gets them in pages with `RouteMessage2`. A message that
+does not fit in the queue (200 messages for a client) stays pending for `Pull2`.
+
 ### `RouteMessage` (server → client)
 
-Pushed to the connection signed in as a message's next-hop address, as soon as the message is
-routed, if that address is currently connected.
+Pushed to the connection signed in as a message's next-hop address, if that address is a client
+and is connected, one message per call, without waiting for an answer.
 
 **Payload** — [`RoutingRequestDto`](#routingrequestdto) with a single item in `payloads`: the
 message content after this node removed its onion layer, base64-encoded. `uuid` is the
@@ -324,6 +393,17 @@ message's tracking reference.
 **Note:** the message is also stored and remains available through [`Pull2`](#pull2) until the
 recipient confirms it with [`Cleanup2`](#cleanup2). Use `uuid` to detect duplicates.
 
+### `RouteMessage2` (server → node)
+
+Sent to the connection of a graph neighbor (another node's bridge, which forwards it to that node):
+a page of up to 20 stored messages for that neighbor, in one call. The server waits up to 90
+seconds for the answer, and marks as delivered the messages the neighbor reports as taken; the
+others stay pending.
+
+**Payload** — [`RoutingRequest2Dto`](#routingrequest2dto); every message has its `uuid`.
+
+**Expected answer** — the same as the answer of the hub method [`RouteMessage2`](#routemessage2).
+
 ### `Broadcast` (server → client)
 
 Pushed to the connections of this node's graph neighbors when the node's view of the network
@@ -331,17 +411,31 @@ changes.
 
 **Payload** — [`VertexBroadcastRequestDto`](#vertexbroadcastrequestdto)
 
-**Note:** only other nodes are graph neighbors, so regular clients never receive this message.
+**Note:** only graph neighbors receive this message. A node lists a party as a neighbor when that
+party is signed in and has sent a valid vertex that lists the node, which a regular client never
+does.
 
 ---
 
 ### Data Models
 
+### Public keys
+
+Every public key a caller sends (`AuthenticationRequestDto`, `VertexBroadcastRequestDto`, and the
+HTTP API's shared data) must have this form; any other key is refused:
+
+- a single PEM block with the label `PUBLIC KEY` (SubjectPublicKeyInfo), with nothing but white
+  space around it, at most 2048 characters long; the PKCS#1 form `RSA PUBLIC KEY` is not accepted;
+- holding one RSA key of 2048 to 4096 bits, with nothing after it, encoded exactly as a standard
+  encoder writes it.
+
+The address of the key is the SHA-256 hash of its DER content.
+
 ### `AuthenticationRequestDto`
 
 | Property | Type | Description |
 |---|---|---|
-| `publicKey` | string | Caller's public key, in PEM format |
+| `publicKey` | string | Caller's public key: one PEM block labelled `PUBLIC KEY`, holding an RSA key of 2048 to 4096 bits, at most 2048 characters (see [Public keys](#public-keys)) |
 | `signature` | string | Base64 encoding of the decoded challenge bytes from `GenerateToken`, followed by their RSA SHA-256 signature made with the caller's private key |
 
 ---
@@ -351,6 +445,7 @@ changes.
 | Property | Type | Description |
 |---|---|---|
 | `supId` | integer | `id` of the last message received; messages with an `id` up to and including it are marked as delivered. Required; must not be negative |
+| `uuids` | string[] or `null` | Optional. 1 to 20 GUIDs, without repetition in any letter case; only the messages with one of these `uuid` values are marked |
 
 ---
 
@@ -366,7 +461,7 @@ changes.
 
 | Property | Type | Description |
 |---|---|---|
-| `publicKey` | string | Public key of the broadcasting peer, in PEM format |
+| `publicKey` | string | Public key of the broadcasting peer, in the form described in [Public keys](#public-keys) |
 | `signedData` | string | Signed, base64-encoded adjacency data; decodes into a `NeighborhoodDto`-shaped object once verified against `publicKey` |
 
 ---
@@ -385,6 +480,32 @@ changes.
 |---|---|---|
 | `payloads` | string[] | One or more base64-encoded, onion-encrypted message layers (max 20, each at most 16,384 characters) |
 | `uuid` | string or `null` | Tracking reference of the message, in GUID format. Allowed only when `payloads` contains exactly one item; required for callers that are graph neighbors of the node |
+
+---
+
+### `RoutingRequest2Dto`
+
+| Property | Type | Description |
+|---|---|---|
+| `messages` | [`RoutingMessageDto`](#routingmessagedto)[] | 1 to 20 messages; no two may have the same `uuid`, in any letter case |
+
+---
+
+### `RoutingMessageDto`
+
+| Property | Type | Description |
+|---|---|---|
+| `payload` | string | A base64-encoded, onion-encrypted message layer, at most 16,384 characters |
+| `uuid` | string or `null` | Tracking reference of the message, in GUID format; required for callers that are graph neighbors of the node |
+
+---
+
+### `RoutingResultDto`
+
+| Property | Type | Description |
+|---|---|---|
+| `uuid` | string or `null` | The `uuid` of the message: the one given, or the one the node assigned |
+| `success` | boolean | Whether the message was taken: stored by the node, or already stored with the same `uuid` |
 
 ---
 
@@ -415,10 +536,10 @@ changes.
 | Property | Type | Description |
 |---|---|---|
 | `id` | integer | Numeric identifier for this message — this is the value to pass as `infId` when paging via `Pull2` |
-| `uuid` | string or `null` | Tracking reference for the message, either caller-supplied (single-message sends) or server-generated (batched sends) |
+| `uuid` | string or `null` | Tracking reference for the message, either given by the sender or assigned by the node |
 | `destination` | string or `null` | Address the message is addressed to |
 | `content` | string or `null` | The message's encrypted contents |
 | `dateReceived` | datetime | When the server received/stored this message |
-| `sent` | boolean | Whether the message has already been pushed live to a connected recipient, as opposed to only sitting in storage waiting to be pulled |
+| `sent` | boolean | Whether the message has been confirmed. `Pull` and `Pull2` return only messages that are not confirmed yet, so it is always `false` there |
 
 ---

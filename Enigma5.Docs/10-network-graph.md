@@ -40,8 +40,11 @@ The local vertex is signed again when:
   (Chapter 11); this refreshes `LastUpdate` even when nothing else changed;
 - a neighbor is added or removed (Section 10.5).
 
-While the key is locked, signing fails. The local vertex then has no signature, and the node keeps
-its current neighbor list until it is unlocked.
+While the key is locked, signing fails. `GenerateLocalVertexAsync` then replaces the local vertex
+with one that has the node's address, no neighbors and no signature (`Vertex.Factory.Create`). After
+an unlock, the node signs a vertex without neighbors, and its neighbors come back through their
+sessions and the next broadcast of the bridge (Chapter 11). Only adding or removing a neighbor keeps
+the current vertex when signing fails (Section 10.5).
 
 ## 10.3 Checks for a received vertex
 
@@ -158,7 +161,8 @@ only when it changed. While the local vertex has no signature, `graphVersion` is
 
 ## 10.9 Inbound peers on the dashboard
 
-After the graph changes, it tells the dashboard which nodes list this node as their neighbor. The
+After the graph changes, it tells the dashboard which nodes list this node as their neighbor and are
+listed by this node's own vertex as well. The
 dashboard shows them as *inbound peers* (Chapter 16).
 
 ## 10.10 Summary

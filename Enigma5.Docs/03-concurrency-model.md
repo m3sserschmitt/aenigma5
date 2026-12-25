@@ -16,7 +16,8 @@ only one writer at a time, and a native library that handles the passphrase on o
 
 The node does not protect this data with locks. Instead, it gives each such piece of data to one
 component, and that component runs all of its operations one after another on its own thread. The
-problem of concurrent access then becomes a simple matter of the order of a queue.
+problem of concurrent access then becomes a simple matter of the order of a queue. The one
+exception is the delivery queue of a connection (Section 3.3).
 
 ## 3.2 The single-thread runner
 
@@ -72,7 +73,7 @@ at a time.
 
 | Component | Why its work must run one item at a time |
 |---|---|
-| `CertificateManager` (key thread) | The native library keeps the handle of the passphrase in one variable for the whole process. In `Ephemeral` mode, the passphrase is stored in the keyring of the thread that created it. So looking up, storing and removing the passphrase, and creating decryptors and signers, must all happen on one thread, one at a time (Chapter 6). |
+| `CertificateManager` (key thread) | The native library keeps the handle of the passphrase per thread: each thread that opens a key with it must first create or find the passphrase itself. In `Ephemeral` mode, the passphrase is also stored in the keyring of the thread that created it. So looking up, storing and removing the passphrase, and creating decryptors and signers, must all happen on one thread, one at a time (Chapter 6). |
 | `SessionManager` | Pending challenges, signed-in connections and the map from addresses to connections are kept in plain dictionaries and sets (Chapter 8). |
 | `NetworkGraph` | The set of vertices and the local vertex are updated in several steps (read, change, write) that must not be mixed with other updates (Chapter 10). |
 | `SingleThreadDbWriter` | SQLite allows only one writer at a time. Running all writes one after another avoids "database is locked" errors (Chapter 13). |
@@ -80,6 +81,12 @@ at a time.
 | `DashboardUIState` | Changes of the values shown on the dashboard must reach the open pages in the order in which they were stored (Chapter 16). |
 
 All six components are singletons, so a running node has exactly six runner threads.
+
+The delivery queues of `MessageDispatcher` (Chapter 9) do not own a runner. A node has one queue
+per connection, and a runner thread for each would cost a thread per client. Each
+`ConnectionQueue` instead guards its list of `Id` values with a lock, held only to add, take or
+remove `Id` values, never across an `await`. One loop per queue sends the messages, started by the
+first message added and ended when the queue is empty.
 
 Components that own a runner offer asynchronous methods, and each method is one work item. The
 only exception is `DashboardUIState`, whose three values can also be read directly: they are

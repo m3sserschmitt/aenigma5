@@ -59,6 +59,12 @@ Several nodes can run from the same build. Each one needs its own ports, databas
 directory and log folder, and all of these can be set on the command line. Because the blacklists
 name the public endpoint, they must be moved to the new port as well (Chapter 14).
 
+Nodes of the same Linux user also share one keyring entry for the passphrase, because its name is
+fixed (Chapter 6). In `Persistent` mode, unlocking one node replaces the passphrase of the other,
+and locking one removes it for both. This matters only for encrypted keys; the development
+configuration creates keys without encryption. Nodes with encrypted keys need
+`--PassphrasePersistence=Ephemeral` or separate Linux users.
+
 **Listing 21.3:** Starting a second node next to the first one.
 
 ```bash
@@ -214,15 +220,17 @@ Three rules come up in almost every change and are repeated here:
 
 ## 21.7 Compatibility
 
-A node talks to clients and to other nodes, which may run older or newer versions. A change must
-not break them.
+A node talks to clients, which may run older or newer versions, and to other nodes. A change must
+not break clients, and must say clearly when it breaks other nodes.
 
 - **Hub methods and HTTP endpoints** are a public interface, described in
   [`SIGNALR_API.md`](../SIGNALR_API.md) and [`API.md`](../API.md). A method that must change gets a
-  new name, and the old one is marked as deprecated, as was done with `Pull2` and `Cleanup2`
-  (Chapter 9).
-- **Calls to peers** must cope with peers that do not have a newer method yet. The bridge's
-  fallback from `Cleanup2` to `Cleanup` is the example (Chapter 11).
+  new name, and the old one is marked as deprecated, as was done with `Pull2`, `Cleanup2` and
+  `RouteMessage2` (Chapter 9).
+- **Calls to peers** use only the newest methods. Since 6.0.0 the bridge has no fallback for a peer
+  that lacks them, so all nodes of a network run the same major version (Chapter 20, O14). A change
+  that needs a new method on a peer is a breaking change for the network, and its release must say
+  so.
 - **The database** is changed only through new migrations; a released migration is never edited
   (Chapter 13).
 - **Signed data** (vertices, shared data) uses canonical JSON (Chapter 5). A change to its fields

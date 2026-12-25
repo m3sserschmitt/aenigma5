@@ -44,7 +44,7 @@ The code uses few levels.
 | Level | Used for |
 |---|---|
 | `Debug` | The normal course of events: every hub call, every MediatR command and its result, every step of the network bridge. |
-| `Warning` | A blacklist that can never match (Chapter 14); a setting whose value cannot be read (Chapter 15); the private key becoming unusable or usable again (Chapter 11). |
+| `Warning` | A blacklist that can never match or that covers only part of the node's endpoint (Chapter 14); a passphrase that the keyring cannot hold, or an empty one from the console or the vault when no key exists yet (Chapter 6); a setting whose value cannot be read (Chapter 15); the private key becoming unusable or usable again (Chapter 11). |
 | `Error` | Exceptions, and failed steps of the bridge and of the key setup. |
 | `Critical` | Key files that cannot be read, and database settings that cannot be applied (Chapter 13). |
 
@@ -80,7 +80,11 @@ with the command and its result after it. If the handler throws an exception, it
 event with the type of the command, not its content, and returns a failed result.
 
 **The components.** The network bridge and its connection vectors log each step (Chapter 11). The
-other filters log their decisions. The single-thread runner logs every exception of a work item
+SignalR client connections of the bridge write through the node's logging, under category names
+that begin with `Microsoft.AspNetCore`, so the `Microsoft` limit of Table 18.3 applies to them: a
+transport that fails or falls back to long polling shows as a warning. The delivery queues log
+a page that a neighbor did not answer, and a message left out of a full queue, as `Debug`, and an
+unexpected exception while delivering as an `Error` (Chapter 9). The other filters log their decisions. The single-thread runner logs every exception of a work item
 (Chapter 3). Hangfire logs its own activity, which is frequent at `Debug`.
 
 ## 18.5 What the events contain
@@ -94,7 +98,7 @@ useful for finding errors. It also means that the log holds whatever these objec
 | Data | Written by | Why it matters |
 |---|---|---|
 | Public keys and signatures of callers at sign-in | Hub log (`Authenticate`) | Shows which address used which connection, and when. |
-| Onions as received, and the next address and remaining onion after a layer was removed | Hub log (`RouteMessage`), command log (`CreatePendingMessageCommand`) | Shows which caller sent a message to which next stop, and when. A node is meant to forget this. |
+| Onions as received, and the next address and remaining onion after a layer was removed | Hub log (`RouteMessage2`, `RouteMessage`), command log (`CreatePendingMessageCommand`), the bridge's log of the pages it forwards | Shows which caller sent a message to which next stop, and when. A node is meant to forget this. |
 | Pending messages returned to a recipient | Command log (result of the pending messages query) | The same, for the receiving side. |
 | Vertices, shared data and peers | Hub log, command log | Mostly public data. |
 
