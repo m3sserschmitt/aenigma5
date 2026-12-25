@@ -45,7 +45,7 @@ them.
 
 ```bash
 cd Enigma5.Scripts/Packages/aenigma
-./package-aenigma.sh -v 5.1.1 -c debian -a amd64      # or -a arm64
+./package-aenigma.sh -v 6.0.0 -c debian -a amd64      # or -a arm64
 ```
 
 The option `-c` names a folder under `Configs/` that holds the `appsettings.json` of the package;
@@ -86,7 +86,8 @@ until the onion service is set up (Section A.5).
 
 The node reads the two settings files one after the other (Chapter 4): first the defaults, then
 the file under `/etc`, whose values win. On a new installation the second file contains only `{}`.
-After `aenigma-tor` has run, it contains the onion address and nothing else. An operator should
+After `aenigma-standard-setup` has run, it contains the onion address (written by `aenigma-tor
+-c 1`) and nothing else. An operator should
 change settings only in the file under `/etc`, by hand or with `aenigma-config`; the defaults file
 is overwritten by the next upgrade.
 
@@ -211,7 +212,7 @@ The package installs the tools of Table A.4 to `/usr/bin`. Each has a manual pag
 | `aenigma-launcher` | Starts the node with the package configuration; used by the systemd unit. |
 | `aenigma-start` | Enables the unit for boot and restarts the node. |
 | `aenigma-status` | Shows whether the node and Tor run, and every configured onion service with its address and ports. |
-| `aenigma-config` | Sets one value in `/etc/aenigma/appsettings.json` with `jq`, for example `aenigma-config -p Hostname -v https://node.example.com`. The value `null` clears a setting. The file is created if it is missing. |
+| `aenigma-config` | Sets one value in `/etc/aenigma/appsettings.json` with `jq`, for example `aenigma-config -p Hostname -v https://node.example.com`. The value `null` is written as JSON `null`: it overrides the package default, so the node uses the code default instead (for `PrivateKeyPath`, a path relative to `/usr/lib/aenigma`). To go back to the package default, delete the key from the file. The file is created if it is missing. |
 | `aenigma-update` | Installs the newest version of the package with `apt-get`. |
 | **Keys** | |
 | `aenigma-keys` | Creates a new 4096-bit key pair in `/var/lib/aenigma`, with the private key encrypted; asks for the passphrase, and asks before replacing an existing pair. |
@@ -223,7 +224,7 @@ The package installs the tools of Table A.4 to `/usr/bin`. Each has a manual pag
 | `aenigma-tor-get-auth` | Prints a client key created earlier, to be given to the user. |
 | `aenigma-standard-setup` | One-time setup of a standard node (see below). |
 | **Reverse proxy** | |
-| `aenigma-proxy` | Installs Apache as a reverse proxy for a domain in front of the node, including the WebSocket connections of the hub. |
+| `aenigma-proxy` | Installs Apache as a reverse proxy for a domain in front of the node, including the WebSocket connections of the hub: one site per domain, on an optional address and port (`-b`). It serves Let's Encrypt challenges from `/var/www/html`, sets how many connections Apache serves at once (`-m`, 1024 by default; each WebSocket holds one), and checks the port and the whole configuration before it restarts Apache. |
 | **VPN** | |
 | `aenigma-vpn-server` | Sets up an OpenVPN server instance with its own certificate authority. Its tunnel interface gets a fixed name, `tun-` and 11 characters of the SHA-256 hash of the domain unless given with `-f`. |
 | `aenigma-vpn-server-client` | Issues a client certificate on the server. |
@@ -233,7 +234,10 @@ The package installs the tools of Table A.4 to `/usr/bin`. Each has a manual pag
 
 The three key tools change the key file in place, through a temporary file, so that a failed or
 interrupted run leaves the old key intact. They ask for passphrases interactively and are not
-meant for unattended use. A node that is running does not notice their changes until it needs its
+meant for unattended use. `aenigma-keys` and `aenigma-lock-key` let `openssl` read the passphrase
+and do not limit its length, but the node accepts only passphrases of 1 to 256 bytes in UTF-8
+(Chapter 6). A key encrypted with a longer passphrase cannot be unlocked on the dashboard; it has to
+be decrypted with `aenigma-unlock-key` first. A node that is running does not notice their changes until it needs its
 key again; a node whose key was locked from outside closes its connections to peers at the next
 run of the network bridge (Chapter 11).
 

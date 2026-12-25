@@ -67,11 +67,11 @@ address is another node or the recipient, except by looking it up in the network
 | Sign-in by signing a random challenge | A caller proves control of an address before it can collect or route messages. | 8 |
 | One-time challenges, created by a secure random source | A recorded sign-in cannot be replayed. | 8 |
 | Messages are returned only to the signed-in address | A caller can collect and confirm only its own messages. | 9 |
-| Confirmation limited to what the connection has pulled | A caller cannot make the node drop messages it never received, unless it changes its address on the same connection (Chapter 20, P11). | 9 |
+| Confirmation limited to what the connection has pulled | A caller cannot confirm messages with a higher `Id` than the highest it has pulled on the connection. The limit is only an upper bound: pending messages with a lower `Id` that pulling skipped are confirmed too, and a caller that changes its address on the same connection can confirm messages of its other address that it never pulled (Chapter 20, P11 and P12). | 9 |
 | Signed vertices, with checks of key, address, age and signature | Nobody can publish or alter the vertex of another node. Old vertices cannot be replayed for long. | 10 |
 | Neighbors only with a live session | A node lists only parties that are connected to it right now. | 10 |
 | Sign-in on behalf of a peer only with the node's own key | Only the node's own bridge can act for a peer address. | 8, 11 |
-| Relay rules for `RouteMessage` | A neighbor sends one message per call with its `uuid`, so relayed messages stay traceable and are not stored twice. | 9 |
+| Relay rules for `RouteMessage2` and `RouteMessage` | A neighbor gives the `uuid` of every message it routes, so relayed messages stay traceable and are not stored twice. | 9 |
 | Size checks before every native call | Wrong lengths cannot make the native library read outside its buffers. | 5 |
 | Limits on onion size, batch size, hub message size and request size | One request cannot use unbounded memory. | 9, 12, 15 |
 | Signed shared data | A reader can check who stored a shared item, and the node rejects items with a wrong signature. | 12 |

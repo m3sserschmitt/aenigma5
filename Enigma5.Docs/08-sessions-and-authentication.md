@@ -80,8 +80,11 @@ queued on the session thread; the rest run on it.
 | 6 | The signed data equals the challenge | Session thread |
 | 7 | The signature is valid for `publicKey` | Session thread |
 
-If any check fails, `Authenticate` returns the same error, `Authentications Nonce signature could not
-be verified.`, whatever the reason. A caller therefore cannot learn which check failed.
+If check 1 fails, the validation filter returns its own error (`One or more required properties not
+provided.`, `One or more properties not in correct format.` or `Invalid data provided for method
+invocation.`, Chapter 7). If any of checks 2 to 7 fails, `Authenticate` returns the same error,
+`Authentications Nonce signature could not be verified.`, whatever the reason. A caller therefore
+cannot learn which of these checks failed.
 
 ## 8.4 One connection per address
 
@@ -121,8 +124,9 @@ it stores it in the hub property `ClientAddress`, and the hub method uses it: fo
 returns only the messages stored for `ClientAddress`. If there is none, the call fails with
 `Authentication required`.
 
-To deliver a message immediately, `OnionRoutingFilter` asks the opposite question with
-`TryGetConnectionIdAsync`: which connection, if any, is signed in as the next address (Chapter 9).
+To hand a stored message to the delivery queue of its next stop, `OnionRoutingFilter` asks the
+opposite question with `TryGetConnectionIdAsync`: which connection, if any, is signed in as the next
+address (Chapter 9).
 
 ## 8.7 When a connection closes
 

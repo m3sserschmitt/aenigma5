@@ -1,4 +1,4 @@
-.TH AENIGMA-START 8 "2026-08-12" "aenigma 5.1.1" "Aenigma Administration Scripts"
+.TH AENIGMA-START 8 "2026-08-12" "aenigma 6.0.0" "Aenigma Administration Scripts"
 .SH NAME
 aenigma-start \- enable and start the Aenigma systemd service
 .SH SYNOPSIS
@@ -32,11 +32,16 @@ takes no command-line options.
 The service was enabled and (re)started successfully.
 .TP
 .B 1
-The script was not run as root, or either
+The script was not run as root.
+.PP
+If a
 .B systemctl
-invocation failed (for example, if the
+invocation fails (for example, if the
 .B aenigma
-unit file is missing or the service fails to start).
+unit file is missing or the service fails to start), the script stops at
+once (it runs with
+.BR "set -e" )
+and exits with that command's own status.
 .SH EXAMPLES
 Enable the service for boot and start it now:
 .PP
@@ -69,7 +74,6 @@ failure of this script, depending on the unit's
 and restart configuration.
 .SH SEE ALSO
 .BR systemctl (1),
-.BR aenigma-stop (8),
 .BR aenigma-config (8)
 .SH AUTHOR
 Romulus-Emanuel Ruja <romulus.ruja@aenigma.ro>

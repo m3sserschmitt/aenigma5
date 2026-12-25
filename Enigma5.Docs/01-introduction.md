@@ -80,8 +80,9 @@ A node offers six services.
    and connections. It publishes this map through its API. Each entry is signed by the node it
    describes, so the nodes that pass it on cannot fake it. The map gives a client what it needs to
    build an onion: the addresses and public keys of the nodes on a path.
-4. **Temporary shared data.** A client can store a small signed piece of data on a node (up to
-   16 KiB by default) and get a link to it. The data can be read a limited number of times and
+4. **Temporary shared data.** A client can store a small signed piece of data on a node (the whole
+   request may be up to 16 KiB by default, which leaves about 11 KB of data with a 4096-bit key)
+   and get a link to it. The data can be read a limited number of times and
    expires after 14 days by default.
 5. **Temporary file sharing.** A client can upload a file (up to 64 MiB by default) and get a link
    to it. The file can be downloaded a limited number of times and is deleted after 3 days by

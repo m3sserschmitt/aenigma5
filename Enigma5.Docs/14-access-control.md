@@ -44,7 +44,9 @@ HubBlacklists  = [ blacklist, ... ]
 
 Everything that is not listed is allowed. An empty or missing setting allows everything on every
 endpoint. A blacklist without `Items` is left out when the setting is read; it blocks nothing, and
-the warning of Section 14.3 is not written for it.
+the warning of Section 14.3 is not written for it. In the same way, an HTTP rule needs both `Path`
+and `Methods`, and a hub rule needs `Methods`: a rule that lacks one of them blocks nothing, and no
+warning is written. A rule `{ "Path": "/x" }` therefore blocks nothing, not every method.
 
 The settings are read as the data objects `HttpBlacklistDto`, `HttpBlacklistItemDto`,
 `HubBlacklistDto` and `HubBlacklistItemDto` from `Enigma5.App.Models`. The checks themselves are in
@@ -61,26 +63,31 @@ request arrived. The address of the caller plays no part. The comparison is done
 ```text
 1. endpoint must be an absolute URL, otherwise: no match
 2. the host of endpoint must be an IP address, otherwise: no match
-3. if the host is 0.0.0.0: match if the ports are equal
+3. if the host is 0.0.0.0 or [::]: match if the ports are equal
 4. otherwise: match if the IP addresses and the ports are equal
    (an IPv4 address written in IPv6 form is treated as the IPv4 address)
 ```
 
-Four consequences are important for operators:
+Five consequences are important for operators:
 
 - The host must be written as an IP address. A blacklist for `http://localhost:8080` never
   matches, and its rules have no effect. At startup, the node logs a warning for every blacklist
   whose `Endpoint` can never match.
 - The scheme (`http` or `https`) and any path in `Endpoint` are not compared.
-- Only the first blacklist that matches the endpoint is used. If two blacklists name the same
-  endpoint, the second one has no effect. All rules for one endpoint must be put into one
-  blacklist.
-- Only `0.0.0.0` stands for every address. An endpoint written as `http://[::]:8080` is compared
-  as one address and never matches, and no warning is logged (Chapter 20, O13). The public
-  endpoint should therefore be bound to `0.0.0.0` or to a single address.
+- Every blacklist that matches the endpoint applies, and their rules are combined. A blacklist for
+  every address and one for a single address on the same port both apply to a connection to that
+  address.
+- `0.0.0.0` and `[::]` both stand for every address on their port.
+- A blacklist must cover the whole endpoint it protects. If the node's endpoint listens on more
+  addresses than the blacklist names, for example the node on `http://0.0.0.0:8080`, `[::]`, `*`,
+  `+` or `localhost` and the blacklist on `http://127.0.0.1:8080`, connections to the other
+  addresses are not checked, and what the blacklist should block is open on them.
 
 When the value of `Kestrel:EndPoints:Http:Url` is changed, the `Endpoint` values of the blacklists
-must be changed with it. Otherwise the blacklists no longer match and nothing is blocked.
+must be changed with it. At startup, the node compares each blacklist with the endpoints in
+`Kestrel:EndPoints` and logs a warning for a blacklist on a port the node does not listen on, and
+for one that covers only part of the node's endpoint on its port. A blacklist for every address on
+that port, `0.0.0.0` or `[::]`, covers any endpoint on it.
 
 ## 14.4 HTTP requests
 
@@ -159,7 +166,9 @@ environment (Chapter 17).
 
 The blacklists are read from the configuration at every HTTP request and at every hub method call.
 A changed configuration file is loaded again while the node runs (Chapter 15), so a new rule
-applies from the next request on, without a restart.
+applies from the next request on, without a restart. The warning of Section 14.3 about blacklists
+that can never match is written only at startup: a broken rule added while the node runs is not
+reported until the next start.
 
 ## 14.9 Rules for contributors
 
@@ -174,8 +183,9 @@ applies from the next request on, without a restart.
 
 A node has no accounts. It separates outside callers from the operator by endpoint: both endpoints
 serve the same application, and blacklists remove paths and hub methods from the public one. A
-blacklist belongs to an endpoint given as an IP address and port, and only the first blacklist for
-an endpoint is used. A blacklist that can never match is reported at startup. Blocked HTTP requests are answered with 404, blocked hub calls with
+blacklist belongs to an endpoint given as an IP address and port, and every blacklist that matches
+an endpoint applies. A blacklist that can never match, or that covers only part of the node's
+endpoint, is reported at startup. Blocked HTTP requests are answered with 404, blocked hub calls with
 `Internal error`. The rules are read at every request, so changes apply without a restart. The
 blacklists do not cover static files or methods that are not listed, and they cannot tell callers
 apart. The control endpoint must therefore be reachable by

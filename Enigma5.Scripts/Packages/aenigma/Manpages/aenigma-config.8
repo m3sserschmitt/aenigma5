@@ -1,4 +1,4 @@
-.TH AENIGMA-CONFIG 8 "2026-10-07" "aenigma 5.1.1" "Aenigma Administration Scripts"
+.TH AENIGMA-CONFIG 8 "2026-10-07" "aenigma 6.0.0" "Aenigma Administration Scripts"
 .SH NAME
 aenigma-config \- set or clear a property in the Aenigma application
 configuration
@@ -24,13 +24,13 @@ If the file does not exist, it is created.
 .PP
 .I PROPERTY
 is a dot-separated path identifying the property to set, e.g.
-.I Logging.LogLevel.Default
+.I Serilog.MinimumLevel.Default
 addresses the nested
 .B Default
 key inside
-.B LogLevel
+.B MinimumLevel
 inside
-.BR Logging .
+.BR Serilog .
 If any intermediate object in the path does not already exist,
 .BR jq 's
 .B setpath
@@ -62,11 +62,11 @@ The configuration file is rewritten via a temporary file and
 .BR mv (1)
 so that
 .I appsettings.json
-is never left partially written. After the update, the file's owner
-is reset to
-.B aenigma:aenigma
-and its permissions to
-.BR 700 .
+is never left partially written. After the update, the file is owned
+by
+.B root
+with mode
+.BR 644 .
 .PP
 .B aenigma-config
 must be run as root.
@@ -74,7 +74,7 @@ must be run as root.
 .TP
 .BI \-p " PROPERTY"
 Dot-separated path of the configuration property to set, e.g.
-.IR OnionService " or " Logging.LogLevel.Default .
+.IR OnionService " or " Serilog.MinimumLevel.Default .
 Required.
 .TP
 .BI \-v " PROPERTY_VALUE"
@@ -84,7 +84,7 @@ Its JSON type (string, number, boolean, or null) is inferred
 automatically from its literal text, as described above. Required.
 .TP
 .B \-h
-Display a usage summary and exit.
+Display a usage summary and exit with status 1.
 .SH EXIT STATUS
 .TP
 .B 0
@@ -104,9 +104,9 @@ apply.
 .I /etc/aenigma/appsettings.json
 The Aenigma application configuration file; read and rewritten by
 this script. Owned by
-.B aenigma:aenigma
+.B root
 with mode
-.B 700
+.B 644
 after any update.
 .SH EXAMPLES
 Set the application's onion service hostname:
@@ -114,7 +114,7 @@ Set the application's onion service hostname:
 .RS
 .EX
 sudo aenigma-config \-p OnionService \e
-    \-v "o33eowc56dw2os5qehojnqcdwdqmobmgj76y67b6b3xgc47oedmde4yd.onion"
+    \-v "http://o33eowc56dw2os5qehojnqcdwdqmobmgj76y67b6b3xgc47oedmde4yd.onion"
 .EE
 .RE
 .PP
@@ -122,17 +122,31 @@ Set a nested numeric property:
 .PP
 .RS
 .EX
-sudo aenigma-config \-p Server.Port \-v 8080
+sudo aenigma-config \-p Network.DelayBetweenConnectionRetries \-v 5000
 .EE
 .RE
 .PP
-Clear a property by setting it to JSON null:
+Write JSON null, here to remove the configured hostname:
 .PP
 .RS
 .EX
-sudo aenigma-config \-p FeatureFlags.Beta \-v null
+sudo aenigma-config \-p Hostname \-v null
 .EE
 .RE
+.PP
+A JSON null overrides the package default in
+.IR /usr/lib/aenigma/appsettings.json ,
+so the node uses the default of its code instead. That is harmless for
+settings without a package default, such as
+.B Hostname
+and
+.BR OnionService ,
+but not for paths: a null
+.B PrivateKeyPath
+becomes a path relative to
+.IR /usr/lib/aenigma .
+To go back to the package default, delete the key from the file
+instead.
 .SH NOTES
 There is no built-in validation that
 .I PROPERTY
@@ -141,8 +155,9 @@ that
 .I PROPERTY_VALUE
 is well-formed for its intended use (e.g. a valid hostname, port
 number, or enum value); the script only guarantees the write
-produces syntactically valid JSON. Misconfigured properties will not
-be caught until the application is restarted.
+produces syntactically valid JSON. A running node reloads the file
+when it changes and logs a warning for a setting whose value it
+cannot read, using the default instead.
 .PP
 Because value type is inferred from literal text, a value that
 should be a JSON string but happens to look like a number, boolean,

@@ -1,4 +1,4 @@
-.TH AENIGMA-UPDATE 8 "2026-08-13" "aenigma 5.1.1" "Aenigma Administration Scripts"
+.TH AENIGMA-UPDATE 8 "2026-08-13" "aenigma 6.0.0" "Aenigma Administration Scripts"
 .SH NAME
 aenigma-update \- refresh the package index and install the latest
 available Aenigma package
@@ -38,11 +38,11 @@ package's own maintainer scripts.
 is shipped as part of the main
 .B aenigma
 package. It is intended to be invoked periodically by the
-.B aenigma-update.timer
+.B aenigma-auto-update.timer
 /
-.B aenigma-update.service
+.B aenigma-auto-update.service
 unit pair, which are packaged separately in the optional
-.B aenigma-auto-update
+.B aenigma-image-utils
 package; installing
 .B aenigma
 alone does not enable automatic updates.
@@ -61,9 +61,13 @@ completed successfully, whether or not a new version was actually
 installed.
 .TP
 .B 1
-The script was not run as root, or either
+The script was not run as root.
+.PP
+If an
 .B apt-get
-invocation failed.
+invocation fails, the script stops at once (it runs with
+.BR "set -e" )
+and exits with that command's own status, for example 100.
 .SH EXAMPLES
 Check for and apply the latest available
 .B aenigma
@@ -98,8 +102,10 @@ is newest according to the currently configured package sources at
 the time it runs.
 .PP
 For scheduled, unattended execution, see the
-.B aenigma-auto-update
-package, which installs a systemd timer running this script daily.
+.B aenigma-image-utils
+package, which installs a systemd timer
+.RB ( aenigma-auto-update.timer )
+running this script daily.
 .SH SEE ALSO
 .BR apt-get (8),
 .BR aenigma-start (8)

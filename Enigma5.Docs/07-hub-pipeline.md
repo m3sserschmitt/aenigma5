@@ -4,7 +4,8 @@
 describes how the hub is built: its class, its connection settings, and the chain of filters every
 hub call passes through. It explains how a filter decides whether to run, how filters hand data to
 the hub method, and how results and errors are returned. It then covers input validation, calls that
-carry several onions at once, and calls the server makes to clients. The chapter ends with a
+carry several onions at once (`RouteMessage2` and the deprecated `RouteMessage`), and calls the
+server makes to clients. The chapter ends with a
 checklist for adding a hub method. [`SIGNALR_API.md`](../SIGNALR_API.md) describes each hub method
 from the caller's side; this chapter describes the machinery behind them.
 
@@ -16,8 +17,8 @@ files in `Enigma5.App/Hubs`:
 - `RoutingHub.cs` declares the class and contains the first hub methods (`GenerateToken`,
   `Authenticate`, `GetLocalVertex`, `Pull`, `Cleanup`, `RouteMessage`, `Broadcast`,
   `TriggerBroadcast`) and the connection events;
-- `RoutingHub2.cs` contains the methods of the second generation, `Pull2` and `Cleanup2`, which
-  replace the deprecated `Pull` and `Cleanup`;
+- `RoutingHub2.cs` contains the methods of the second generation, `Pull2`, `Cleanup2` and
+  `RouteMessage2`, which replace the deprecated `Pull`, `Cleanup` and `RouteMessage`;
 - `RoutingHubHelpers.cs` contains the private helpers that both use.
 
 The split only orders the code. The hub has one set of methods and no versions: a client calls
@@ -49,7 +50,8 @@ and `[OnionParsing]` together with `[OnionRouting]` (onion).
 | `Pull2` | Yes | Yes | Yes | |
 | `Cleanup` (deprecated) | Yes | Yes | | |
 | `Cleanup2` | Yes | Yes | Yes | |
-| `RouteMessage` | Yes | Yes | Yes | Yes |
+| `RouteMessage` (deprecated) | Yes | Yes | Yes | Yes |
+| `RouteMessage2` | Yes | Yes | Yes | Yes |
 | `Broadcast` | Yes | Yes | Yes | |
 | `TriggerBroadcast` | Yes | Yes | Yes | |
 
@@ -70,15 +72,15 @@ Table 7.2 lists the SignalR settings of the hub. The values set by the node are 
 | Keep-alive interval | 20 s | Node |
 | Client timeout | 90 s without a message from the client | Node |
 | Handshake timeout | 15 s | Node |
-| Stateful reconnect | On; up to 1 MiB of messages kept for a reconnecting client | Node |
+| Stateful reconnect | Not allowed: a client that reconnects gets a new connection, which is not signed in | Framework default (not changed) |
 | Maximum size of one incoming message | 364 544 bytes (356 KiB) | Node |
 | Transports | WebSockets, Server-Sent Events, long polling | Framework default (not changed) |
 
 The maximum message size applies to a whole hub call, including all its arguments. A larger message
-is dropped by SignalR before any node code runs, and the caller gets no reply. The value is
-chosen so that a full batch always fits: 20 onions (`Constants.MessagesPageSize`) of the maximum
-size of 16 384 characters (`Constants.MaxOnionSize`) take at most 358 660 bytes in the worst case
-of JSON serialization (Listing 5.4a). A single onion that is too long is rejected by validation, with an error, before
+makes SignalR close the connection with an error before any node code runs; the caller loses the
+connection, and with it its session. The value is chosen so that a full batch fits: 20 onions
+(`Constants.MessagesPageSize`) of the maximum size of 16 384 characters (`Constants.MaxOnionSize`)
+take about 358 660 bytes in JSON when the onions are ciphertext (Listing 5.4a). A single onion that is too long is rejected by validation, with an error, before
 it is processed (Table 7.4). Chapter 5 explains how the maximum onion size was chosen.
 
 ## 7.3 Filters
@@ -127,11 +129,11 @@ them and the hub method must handle such calls safely.
 
 | Filter | Marker | What it does | Result when it rejects a call |
 |---|---|---|---|
-| `LogFilter` | none (always runs) | Logs every call with its arguments and its result. Catches exceptions and `null` results. | `Internal error` |
+| `LogFilter` | none (always runs) | Logs every call with its arguments, and after it success or the list of errors. Catches exceptions and `null` results. | `Internal error` |
 | `AuthenticatedFilter` | `[Authenticated]` | Looks up the address signed in on this connection (Chapter 8) and stores it in `ClientAddress`. | `Authentication required` |
 | `BlacklistAuthorizationFilter` | `[BlacklistAuthorization]` | Checks the method against `HubBlacklists` for the endpoint the connection arrived on (Chapter 14). | `Internal error` |
 | `ValidateModelFilter` | `[ValidateModel]` | Calls `Validate()` on the single argument (Section 7.5). | The list of validation errors |
-| `OnionParsingFilter` | `[OnionParsing]` | Removes one layer from each payload and calls the rest of the chain once per payload (Section 7.6). | `Could not parse onion.` for each payload that fails |
+| `OnionParsingFilter` | `[OnionParsing]` | Checks the rules for relays, removes one layer from each payload and calls the rest of the chain once per payload (Section 7.6). | `RouteMessage`: `Could not parse onion.`, once, if any payload fails. `RouteMessage2`: a payload that fails is answered as not taken. A relay that breaks its rules gets the relay error of Section 7.6. |
 | `OnionRoutingFilter` | `[OnionRouting]` | Looks up whether the next address is connected and, if so, stores its connection in `DestinationConnectionId`. | `Failed to route or store message.` if there is no next address |
 
 ### 7.3.4 Passing data to the hub method
@@ -180,8 +182,9 @@ list of errors. Table 7.4 lists the rules.
 |---|---|---|
 | `AuthenticationRequestDto` | `Authenticate` | `publicKey` is present and is a public key in the one accepted form (Chapter 5); `signature` is present and is base64. |
 | `PullRequestDto` | `Pull2` | `infId` is `null` or not negative. |
-| `CleanupRequestDto` | `Cleanup2` | `supId` is present and not negative. |
+| `CleanupRequestDto` | `Cleanup2` | `supId` is present and not negative. `uuids`, if given, has 1 to 20 items, every item is a GUID, and no two are the same in any letter case. |
 | `RoutingRequestDto` | `RouteMessage` | `payloads` has 1 to 20 items; every item is at most 16 384 characters long and is base64. `uuid`, if given, is a GUID and comes with exactly one payload. |
+| `RoutingRequest2Dto` | `RouteMessage2` | `messages` has 1 to 20 items, each with a `payload`; every payload is at most 16 384 characters long and is base64. Every `uuid` that is given is a GUID, and no two are the same in any letter case. |
 | `VertexBroadcastRequestDto` | `Broadcast` | `publicKey` is present and is a PEM public key; `signedData` could be split into data and signature, and the data is a valid neighborhood (address present and valid, `neighbors` present and all valid). |
 | `TriggerBroadcastRequestDto` | `TriggerBroadcast` | Every item of `newAddresses` is a valid address. |
 
@@ -191,38 +194,56 @@ only checks the result. The signature itself is checked later, by the network gr
 
 ## 7.6 Calls with several onions
 
-A `RouteMessage` call can carry up to 20 payloads. Calls with several payloads are meant for
-clients only. Before it processes any payload, `OnionParsingFilter` checks whether the caller's
-address is one of the node's neighbors (Chapter 10), that is, another relay. A relay must send
-exactly one payload per call, together with its `uuid`; otherwise the call is rejected with `Relays
-must route one message per request, with its uuid.`.
+`RouteMessage2` and `RouteMessage` can each carry up to 20 onions. Before it processes any of them,
+`OnionParsingFilter` checks whether the caller's address is one of the node's neighbors (Chapter
+10), that is, another relay. A relay must give the `uuid` of every message it routes:
 
-The filter then handles the payloads one by one:
+- in a `RouteMessage2` call, every message must have a `uuid`; otherwise the call is rejected with
+  `Relays must give the uuid of every message.`;
+- in a `RouteMessage` call, a relay must send exactly one payload, with its `uuid`; otherwise the
+  call is rejected with `Relays must route one message per request, with its uuid.`.
 
-1. It removes one layer from the payload (Chapter 5).
-2. If that fails, it records `Could not parse onion.` and goes on with the next payload.
+The filter then handles the onions one by one:
+
+1. It removes one layer from the onion (Chapter 5).
+2. If that fails, the onion is not processed further (see below), and the filter goes on with the
+   next one.
 3. If it works, it sets `Next`, `Content` and `Uuid` on the hub object and calls the rest of the
-   chain. `OnionRoutingFilter` and the hub method `RouteMessage` therefore run once *per payload*.
-4. It collects the errors of each run and keeps the first successful result.
+   chain. `OnionRoutingFilter` and the hub method therefore run once *per onion*.
 
-After the last payload, the filter returns an error result if any payload produced an error, and
-the first successful result otherwise. This has an important effect: **a call can report failure
-even though some of its payloads were stored.** A caller that sends several payloads cannot tell from the result which ones were
-stored. This is intended: invalid onions are reported and dropped, the valid ones are processed,
-and following the format rules is the responsibility of the sender. A `uuid` is only allowed in a
-call with exactly one payload; validation rejects a call with several payloads and a `uuid`
-(Chapter 9).
+The two methods put the results together differently.
+
+- **`RouteMessage2`** answers with one result per message, in the order of the request: its `uuid`
+  and whether it was taken (Chapter 9). An onion that cannot be parsed is answered as not taken, and
+  the other messages are still processed. If `OnionRoutingFilter` or the hub method refuses a
+  message, the whole call fails with that error.
+- **`RouteMessage`** collects the errors of each run and keeps the first successful result. After
+  the last payload, it returns an error result if any payload produced an error, and the first
+  successful result otherwise. So **a `RouteMessage` call can report failure even though some of its
+  payloads were stored**, and a caller that sends several payloads cannot tell which ones were
+  stored. A `uuid` is only allowed in a call with exactly one payload. This is one reason why
+  `RouteMessage2` replaces it.
 
 ## 7.7 Calls from the server to clients
 
-The hub also calls methods on connected clients: `RouteMessage` to deliver a message at once
-(Chapter 9), and `Broadcast` to send graph updates to neighbor nodes (Chapter 10).
-[`SIGNALR_API.md`](../SIGNALR_API.md) describes both from the client's side.
+The hub also calls methods on connected clients: `RouteMessage` and `RouteMessage2` to deliver stored
+messages (Chapter 9), and `Broadcast` to send graph updates to neighbor nodes (Chapter 10).
+[`SIGNALR_API.md`](../SIGNALR_API.md) describes them from the client's side.
 
-These calls are made by `RoutingHub.SendAsync`. It starts the call on the thread pool and does not
-wait for it, so the result is always reported as successful, even if the client never gets the
-message. The name of the method called for message delivery is found by reflection: it is the name
-of the hub method that has the `[OnionRouting]` attribute.
+Stored messages are delivered by the delivery queue of each connection (Chapter 9, Section 9.5),
+through the hub context (`IHubContext<RoutingHub>`), because the hub object of the call that stored
+a message is gone by then.
+
+- A client gets one message per `RouteMessage` call. The call is sent without waiting for an
+  answer, so it counts as delivered even if the client never gets it; the message stays pending until
+  the client confirms it.
+- A neighbor node gets a page of up to 20 messages in one `RouteMessage2` call. The node waits for
+  the answer, at most `MessageDeliveryTimeout` (90 seconds), and marks the messages the neighbor has
+  taken as delivered.
+
+`Broadcast` calls are made by `RoutingHub.SendAsync`. It starts the call on the thread pool and does
+not wait for it, so the result is always reported as successful, even if the client never gets the
+graph update.
 
 ## 7.8 Adding a hub method
 
@@ -230,7 +251,8 @@ A new hub method should be added in these steps:
 
 1. Add the method to `IEnigmaHub` and implement it, returning an `InvocationResultDto<T>`. A new
    method goes into `RoutingHub.cs`; a method that replaces an existing one takes its name with the
-   next number and goes into the file of that number, as `Pull2` did in `RoutingHub2.cs`. Shared
+   next number and goes into the file of that number, as `Pull2` and `RouteMessage2` did in
+   `RoutingHub2.cs`. Shared
    code goes into `RoutingHubHelpers.cs`.
 2. Add `[BlacklistAuthorization]`, so that operators can block it per endpoint.
 3. Add `[Authenticated]` if only signed-in callers may use it. `ClientAddress` is then set.
@@ -249,6 +271,9 @@ routing. A filter runs only if the hub method has its marker attribute and the c
 the filter, and otherwise it is skipped. Filters pass their results to the hub method through
 properties of the hub object. Every method returns a result object with data, a success flag and a
 list of errors. A hub message may be at most 356 KiB, and one onion at most 16 384 base64
-characters. A call with several onions runs the rest of the
-chain once per onion, and reports failure if any onion fails, even when others were stored. Calls
-from the server to clients are not waited for.
+characters. A call with several onions runs the rest of the chain once per onion; `RouteMessage2`
+answers for each message whether it was taken, while the deprecated `RouteMessage` reports failure
+if any onion fails, even when others were stored. Relays must give the `uuid` of every message. The
+server delivers stored messages from a queue per connection: pages of `RouteMessage2` calls to a
+neighbor, whose answers it waits for, and single `RouteMessage` calls to a client, which it does not
+wait for; graph broadcasts are not waited for either.

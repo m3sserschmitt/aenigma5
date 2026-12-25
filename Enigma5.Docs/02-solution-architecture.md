@@ -80,7 +80,7 @@ read.
 | `Hangfire/` | Connects Hangfire background jobs to MediatR (Chapter 17). |
 | `Middlewares/` | The HTTP blacklist middleware (Chapter 14). |
 | `Extensions/` | Helpers to register services, and access checks based on configuration. |
-| `Migrations/` | Entity Framework Core migrations and a generated SQL script. |
+| `Migrations/` | Entity Framework Core migrations. |
 | `wwwroot/` | Static files for the dashboard, and `.well-known/assetlinks.json` for Android App Links. |
 
 ## 2.4 Design patterns
@@ -120,8 +120,9 @@ vertex and from the broadcasts it receives from peers (Chapter 10).
 ### 2.4.6 Native encryption
 
 All encryption, decryption, signing and signature checking is done by `libaenigma.so` (Chapter 5).
-.NET is used only for SHA-256 hashing and for random numbers, and the `openssl` program creates the
-node's key pair.
+.NET is used only for SHA-256 hashing, for random numbers and for reading the public keys that
+callers send (`RSA` parses each key, checks its size and writes it again in a standard form,
+Chapter 5), and the `openssl` program creates the node's key pair.
 
 ### 2.4.7 What a handler result means
 
@@ -150,7 +151,9 @@ accept the call without delivering the message a second time (Chapter 9).
 |---|---|---|
 | ASP.NET Core<br>(SignalR, minimal APIs, Blazor Server, Kestrel) | App | Web host, real-time hub, HTTP API, dashboard |
 | `Microsoft.AspNetCore.SignalR.Client` | App | Outgoing hub connections to peers and to the node itself; signing in on such a connection |
-| `Microsoft.EntityFrameworkCore.Sqlite` | App | Database access and migrations |
+| `Microsoft.EntityFrameworkCore`<br>`Microsoft.EntityFrameworkCore.Sqlite`<br>`Microsoft.EntityFrameworkCore.Sqlite.Core` | App | Database access and migrations |
+| `Microsoft.EntityFrameworkCore.Design` | App | Design-time support for the `dotnet ef` tools; not used at run time |
+| `Newtonsoft.Json` | App | The serializer of Hangfire's job arguments (Chapter 17) |
 | `MediatR` | App | Sending commands and queries to their handlers; logging step |
 | `LinqKit` | App | Building query conditions step by step (`PredicateBuilder`) |
 | `Hangfire.AspNetCore`<br>`Hangfire.InMemory` | App | Repeating and one-time background jobs, stored in memory |
@@ -178,6 +181,7 @@ long as the process runs.
 | `ConnectionsMapper` | App | Which connection belongs to which address; owned by `SessionManager` |
 | `NetworkGraph` | App | The network graph and the node's own vertex |
 | `Bridge`, `HubConnectionsProxy` | App | Connections to peer nodes |
+| `MessageDispatcher` (as `IMessageDispatcher`) | App | One delivery queue per connection, with the `Id` values of the stored messages waiting to be sent (Chapter 9) |
 | `SingleThreadDbWriter` (as `IDbWriter`) | App | Database writes, one at a time |
 | `DashboardUIState` | App | Data shown on the dashboard, with change events; changed on its own thread |
 | `SqlitePragmaInterceptor` | App | Applies SQLite settings to every new connection |
@@ -209,7 +213,7 @@ Table 2.7 shows where each kind of data is kept and whether it survives a restar
 | Sign-in challenges and signed-in connections | `SessionManager` (memory) | No |
 | Network graph | `NetworkGraph` (memory) | No |
 | Connections to peers | `HubConnectionsProxy` (memory) | No |
-| Background job schedules | Hangfire in-memory storage | No; added again at startup and on unlock |
+| Background job schedules | Hangfire in-memory storage | No; added again at startup |
 | Dashboard data | `DashboardUIState` (memory) | No |
 
 So after a restart, every client has to connect and sign in again, and the network graph at first

@@ -104,7 +104,9 @@ Reads run on the thread of that request and do not wait for the writer.
 Queries are written with LINQ. Where a condition depends on the request, handlers build it with
 `PredicateBuilder` from the library LinqKit. `GetPendingMessagesByDestinationHandler`, for
 example, always selects the pending messages of one destination, and adds the condition
-`Id > infId` only if the caller gave a value (Chapter 9).
+`Id > infId` only if the caller gave a value, and `Id <= supId` when the connection of a neighbor
+has a delivery queue with a floor (Chapter 9). `GetPendingMessagesByIdsHandler` reads, for a
+delivery queue, the messages with the given `Id` values that are still pending for one destination.
 
 Handlers return data objects (`...Dto`) from `Enigma5.App.Models`, not entity objects. Entity
 objects stay inside the data layer.
@@ -151,15 +153,15 @@ into a failed `CommandResult` (Chapter 2).
 
 | Operation | Change | Used by |
 |---|---|---|
-| `CreatePendingMessageAsync` | Adds one message. On request, first looks for a stored message with the same `uuid` and returns that one instead (Section 13.6.3). | `RouteMessage` (Chapter 9) |
-| `MarkMessagesAsDeliveredAsync` | Marks all messages that match a condition as delivered and removes their content, with one statement. | `Cleanup`, `Cleanup2` |
+| `CreatePendingMessageAsync` | Adds one message. On request, first looks for a stored message with the same `uuid` and returns that one instead (Section 13.6.3). | `RouteMessage2`, `RouteMessage` (Chapter 9) |
+| `MarkMessagesAsDeliveredAsync` | Marks all messages that match a condition as delivered and removes their content, with one statement. The condition is the destination, and optionally an upper `Id` and a list of `uuid` values. | `Cleanup`, `Cleanup2`, and the delivery of a page to a neighbor (Chapter 9) |
 | `RemoveMessagesAsync` | Deletes all messages that match a condition, with one statement. | Cleanup job (Chapter 17) |
 | `CreateSharedDataAsync` | Adds one shared data record. | `POST /Share` |
 | `IncrementSharedDataAccessCountAsync` | Reads the record by its tag and adds one to the access count, or deletes the record when the maximum is reached (Section 13.6.3). | `PUT /IncrementSharedDataAccessCount` |
 | `RemoveSharedDataAsync` | Deletes all shared data that matches a condition. | Cleanup job |
 | `CreateFileAsync` | Adds one file record. | `POST /File` |
 | `IncrementFileAccessCountAsync` | As for shared data. | `PUT /IncrementFileAccessCount` |
-| `RemoveFileAsync` | Deletes one file record. | Cleanup job |
+| `RemoveFileAsync` | Deletes one file record. | Cleanup job; the upload, when writing the file fails (Section 13.7.1) |
 | `CreatePeerAsync`, `RemovePeerAsync` | Adds or deletes one peer. | Dashboard (Chapter 16) |
 
 Operations that change many rows take a condition and run as a single SQL statement

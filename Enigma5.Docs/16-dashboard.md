@@ -80,7 +80,7 @@ dashboard page sees the same values.
 
 | Value | Meaning | Set by |
 |---|---|---|
-| `PrivateKeyUnlocked` | `true` if the node's own vertex is signed (Chapter 10). | `SetMasterPassphraseHandler`<br>`RemoveMasterPassphraseHandler` |
+| `PrivateKeyUnlocked` | `true` if the node's own vertex is signed (Chapter 10). | `SetMasterPassphraseHandler`<br>`RemoveMasterPassphraseHandler`<br>`Bridge`, at a run that finds the key locked or unlocked from outside (Chapter 11) |
 | `OutboundPeers` | The peers stored in the `Peers` table (Chapter 11). | `InvokeNetworkBridgeHandler` |
 | `InboundPeers` | The nodes that are connected with this node: their vertex lists this node as a neighbor, and this node's own vertex lists them (Chapter 10). | `NetworkGraph` |
 
@@ -142,8 +142,11 @@ unlocked, the passphrase field is disabled.
 
 The passphrase is handled as follows. The field's text is copied to a character array and the field
 is emptied. The page passes the array to the command and overwrites it with zeros after the
-command has finished. The field's label states the largest length, 256 characters, which is the
-size limit of a keyring entry (Chapter 6).
+command has finished. The field's text itself is a .NET `string`, which cannot be overwritten: it
+stays in memory until the garbage collector reuses its space, and so does the copy that Blazor
+received over the circuit. The field's label says "max. 256 chars", but the limit is 256 bytes of
+UTF-8, the size limit of a keyring entry (Chapter 6); a passphrase with characters outside ASCII
+reaches it with fewer characters.
 
 If the passphrase is wrong, the vertex cannot be signed, `PrivateKeyUnlocked` stays `false`, and
 the *Unlock* button stays in place. The page then shows the message "The key could not be
@@ -192,11 +195,15 @@ because it is not stored on this node. Its host is taken from the other node's v
 hostname, or the onion service if there is no hostname.
 
 A peer that stops without closing its connection is noticed only when the connection times out,
-after about 30 seconds on a local network. Until then the label still reads *Connected*.
+after about 90 seconds (the hub's client timeout and the bridge's server timeout, Chapter 7). A peer
+process that ends normally closes its connections, which is noticed at once. Until then the label
+still reads *Connected*.
 
-The stored peers are loaded into `DashboardUIState` each time the network bridge is started. The
-bridge is first started when the key is unlocked. On a node that has been locked since it started,
-the list is therefore empty, even if peers are stored.
+The stored peers are loaded into `DashboardUIState` each time the network bridge job runs: at
+every five-minute mark and once after an unlock (Chapter 17). The job loads them before it starts
+the bridge, whatever the state of the key, so on a node that stays locked the list is filled at the
+first scheduled run. The run started by a lock on the dashboard and the retry after a closed
+connection vector start the bridge without reloading the list (Section 11.5).
 
 ### 16.7.2 Actions
 
@@ -246,9 +253,11 @@ entry is stored. Removing the old entry repairs this.
 
 **Locking a node that other nodes connect to.** A locked node closes the connections it has opened
 itself, and the peers at the other end show it as *Disconnected* at once. The nodes that have
-connected *to* it are not told. They keep their connection and keep showing the locked node as
-*Connected*, although it cannot route messages while it is locked (Chapter 20). Nothing has to be
-done on those nodes; unlocking the key restores normal operation.
+connected *to* it notice the lock at their next run of the bridge, because the locked node can no
+longer sign its vertex (Chapter 11): within five minutes for a lock on the dashboard, and within
+about ten for a key locked from outside, which the locked node itself notices only at its own next
+run. Until then they show it as *Connected*, although it cannot route messages. Nothing has to be
+done on those nodes; they connect again by themselves after the key is unlocked.
 
 ### 16.7.4 Messages
 

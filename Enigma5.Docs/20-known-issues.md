@@ -22,10 +22,8 @@ again; this is why the numbers have gaps.
 | ID | Matter | Effect | Possible change | Chapter |
 |---|---|---|---|---|
 | D3 | A file and its record are stored and deleted in two steps. A failed write is undone, but two cases remain: the node stops between the steps of an upload, or a file cannot be deleted after its record was removed. | In the first case a record, perhaps with part of a file, stays until the cleanup job removes it. In the second case a file stays on disk without a record. | Let the cleanup job also delete files in the upload directory that have no record. | 13 |
-| D8 | Only the first blacklist that matches an endpoint is used. | Rules in a second blacklist for the same endpoint have no effect, without a message. | Apply the items of all matching blacklists. | 14 |
-| D11 | A node that locks its key closes only the connections it opened itself. | A node that connected to it keeps its vector and goes on listing the locked node as a neighbor and showing it as *Connected*, although the locked node cannot route. | Let a locked node end the sessions of its neighbors, so that they notice at once. | 11, 16 |
 | D12 | A closed connection vector can be started again by a run that was asked for before its removal. | Since 5.1.0 the effects are contained by three rules (Section 11.6.2), but runs and retries still come in pairs after such a case. | Let a run replace a vector whose connection has closed instead of starting it again. | 11 |
-| D13 | A request to a peer's onion service that cannot be reached may end only after 120 seconds, and the bridge does nothing else in that time. | After a break, a peer on Tor can stay disconnected for several minutes. | A shorter limit for the first request of a connection. | 11 |
+| D13 | A request to a peer's onion service that cannot be reached may end only at the bridge's time limit of 90 seconds, and the bridge does nothing else in that time. | After a break, a peer on Tor can stay disconnected for several minutes. | A shorter limit for the first request of a connection. | 11 |
 
 ## 20.3 Limits of the protocol
 
@@ -34,16 +32,17 @@ again; this is why the numbers have gaps.
 | ID | Matter | Effect | Possible change | Chapter |
 |---|---|---|---|---|
 | P1 | The check for a `uuid` that is already stored looks at all messages, whatever their destination. | A caller that reuses a `uuid` of another message has its own message dropped, while the call reports success. | Limit the check to messages for the same destination. | 9 |
-| P2 | The check works only while the earlier copy is stored. A confirmed message keeps its `uuid` for `SentMessageRetentionPeriod`, 14 days by default. | A copy that arrives later than that, or at a node of an older version, is stored again. The recipient must recognize it by its `uuid`. The bridge confirms each page it moves, so after a break it repeats at most one page (Chapter 11). | Keep only the `uuid` of a confirmed message, not its destination and times. | 9 |
-| P3 | A call with several payloads has no `uuid` values from the caller. | If a client repeats such a call after a lost answer, all its messages are stored twice. | Let clients give one `uuid` per payload. | 9 |
+| P2 | The check works only while the earlier copy is stored. A confirmed message keeps its `uuid` for `SentMessageRetentionPeriod`, 14 days by default. | A copy that arrives later than that is stored again. The recipient must recognize it by its `uuid`. Delivery queues and the bridge confirm by `uuid` what the other node has taken, so after a lost answer they repeat at most the pages in flight (Chapters 9, 11). | Keep only the `uuid` of a confirmed message, not its destination and times. | 9 |
+| P3 | A `RouteMessage` call with several payloads has no `uuid` values from the caller. | If a client repeats such a call after a lost answer, all its messages are stored twice. | Clients send several messages with `RouteMessage2`, with one `uuid` per message (C5). | 9 |
 | P4 | A message keeps the same `uuid` on its whole path. | Nodes that work together can recognize the message (Chapter 19). | Use a new `uuid` for each hop, and keep the mapping only on the node. | 9, 19 |
-| P5 | Calls from the node to a client always count as delivered. The node does not wait for an answer. | A message that is lost on the way stays pending and reaches the client with its next `Pull2`. | Accepted for now. | 7, 9 |
-| P6 | Sign-in fails with one general error, whatever the reason. | Clients cannot tell a wrong signature from an expired challenge. This is intended, so that the answer gives nothing away. | None planned. | 8 |
+| P5 | Calls from the node to a client always count as delivered. The node does not wait for an answer; it waits only for neighbor nodes (Chapter 9). | A message that is lost on the way stays pending and reaches the client with its next `Pull2`. | Accepted for now. | 7, 9 |
+| P6 | Sign-in fails with one general error, whatever the reason, once the request is well formed. | Clients cannot tell a wrong signature from an expired challenge. This is intended, so that the answer gives nothing away. | None planned. | 8 |
 | P7 | Any party that keeps a signed-in connection open and sends a vertex can become a neighbor of a node. | The map can list an entry that is not a real relay. | A rule that tells relays from clients, for example a list of accepted peers. | 10 |
 | P8 | There is no limit on the number of messages stored for one address. | Storage can be filled by a caller, within the retention period. | A limit per destination. | 9, 19 |
 | P9 | The size of an onion shows how many layers are left. | See Chapter 19. | Padding to a common size. | 5, 19 |
 | P10 | Key wrapping and signatures use PKCS#1 v1.5 padding. | See Chapter 19. | OAEP and PSS, in a new version of the native library and of the protocol. | 5, 19 |
 | P11 | The highest `Id` pulled on a connection is kept for the connection, not for the address it was pulled under, and signing in again does not reset it. `Id` values are shared by all addresses. | A connection that pulls as one address, signs in on the same connection as another address and confirms, confirms that address's messages up to the first address's highest `Id`, also those it never pulled; they lose their content at once. Only addresses whose keys the caller holds are affected, and only a client that changes its address on one connection does this. | Keep the value together with the address it was pulled under, and use it only for that address. | 9, 19 |
+| P12 | Confirmation has only an upper bound, the highest `Id` pulled on the connection. Every pending message of the address up to it is confirmed, also one that was never returned on the connection. | A client that pulls with a larger `infId` than the last `Id` it received, and then confirms, loses the messages it skipped: they lose their content at once. Only the caller's own address is affected. | Confirm only the `Id` values actually returned on the connection, or a range with a lower bound. | 9, 19 |
 
 ## 20.4 Operation
 
@@ -63,7 +62,7 @@ again; this is why the numbers have gaps.
 | O10 | A peer that stops without closing its connection is noticed only after the connection times out. A node with a connected peer also takes longer to stop. | The dashboard and the map are behind for that time. | Not examined yet. | 11, 16 |
 | O11 | The upgrade to 5.1.0 finds the operator's own settings by comparing the old settings file with the defaults of the installed version. If the old version was removed (without purge) before 5.1.0 is installed, those defaults are gone. | The full old file is kept, with a warning. It pins every setting, among them the old log level, so later changes of the defaults do not reach the node. | Compare with the new defaults when the old ones are missing. Until then, reduce the file by hand to the settings that were changed. | A |
 | O12 | `aenigma-tor-auth` leaves the private part of a client key in the `authorized_clients` folder of the onion service, next to the public part. | A copy of the client's secret stays on the node, where Tor does not need it. | Hand the private part to the operator and delete it from the node. | A |
-| O13 | A blacklist `Endpoint` written as `http://[::]:port` never matches: only `0.0.0.0` stands for every address, and no warning is logged, because the endpoint is an IP address. | If the public endpoint is bound to `[::]`, the dashboard, `/_blazor` and `TriggerBroadcast` are open on it. | Treat `[::]` like `0.0.0.0`, and warn about a blacklist `Endpoint` that is not one of the node's endpoints. | 14 |
+| O14 | Nodes of 6.0.0 and nodes of earlier versions do not work together as peers. A 6.0.0 bridge calls `RouteMessage2`, and `Cleanup2` with `uuids`, and a 6.0.0 node gives its neighbors pages with `RouteMessage2`; earlier versions have no `RouteMessage2`, and they ignore the `uuids` of `Cleanup2`, so they would also confirm messages that were refused. | Messages between such peers are not moved, or a refused message is confirmed and lost. | Update all nodes of a network together. | 9, 11 |
 
 ## 20.5 Technical debt
 
@@ -74,11 +73,11 @@ again; this is why the numbers have gaps.
 | T1 | The Azure key source (`AzureClient`, `AzureKeysReader`, `AzurePassphraseReader`, the settings `AzureVaultUrl` and `PassphrasePath`) is only partly implemented. | Planned to be removed. | 6 |
 | T2 | Code of the node that only the tests use: `IEnvelopeSealer` with `Seal` and `Factory.CreateSealer`, the factories that take a key instead of a key file (`CreateSigner`, `CreateUnsealer`) and the envelope `Unseal`; `SignatureRequestDto`; `GetPrivateKeyAsync` and the blocking `ReadPrivateKey` and `ReadPublicKey` of the key reader; the views `Authenticated` and `Pending` of `SessionManager`, and the set of signed-in connections behind the first. | Kept on purpose, as long as the tests use them. | 5, 6, 8, 21 |
 | T7 | Some parts have no automated test and are checked by hand: connections through Tor, the Debian package with its upgrade and its systemd unit, and the dashboard in a browser. The connection vectors of the bridge, the start-up code and the dashboard components are run only by the integration tests, whose nodes are separate processes, so a coverage report shows them as not covered. | Accepted for now; Section 21.4 lists the manual checks. | 21 |
-| T6 | The hub methods `Pull` and `Cleanup` are deprecated. | Remove them when all clients use `Pull2` and `Cleanup2`. The bridge then no longer needs its fallback to `Cleanup`. | 9, 11 |
+| T6 | The hub methods `Pull`, `Cleanup` and `RouteMessage` are deprecated. | Remove them when all clients use `Pull2`, `Cleanup2` and `RouteMessage2`. The network bridge no longer uses them. | 7, 9 |
 
 ## 20.6 Work in the client
 
-The Android app is the only client at present. Four points on its side follow from changes in
+The Android app is the only client at present. Five points on its side follow from changes in
 the node.
 
 **Table 20.5:** Follow-up work in the client.
@@ -89,17 +88,17 @@ the node.
 | C2 | Accept hub messages of up to 364,544 bytes (356 KiB), the node's own limit: a `Pull2` or `Pull` response holds at most 20 messages and stays below it. | 9, 15 |
 | C3 | Send no `uuid` with a call that has several payloads; such calls are rejected. | 9 |
 | C4 | Send every public key as a single PEM block with the label `PUBLIC KEY`, for an RSA key of 2,048 to 4,096 bits, in standard encoding. Any other form is refused. | 5 |
+| C5 | Send messages with `RouteMessage2`, with a `uuid` for every message, so that a call repeated after a lost answer does not store the messages twice (P3), and the answer tells which messages were taken. | 9 |
 
 ## 20.7 Summary
 
-Five defects remain open: a file left over when the node stops during an upload or cannot delete
-it, a second blacklist for the same endpoint that has no effect, a locked node that does not tell
-the nodes connected to it, a closed connection vector that can be started again, and a long wait
-for a peer on Tor that cannot be reached. In operation, a dashboard page must be loaded again after
+Three defects remain open: a file left over when the node stops during an upload or cannot delete
+it, a closed connection vector that can be started again, and a long wait for a peer on Tor that
+cannot be reached. In operation, a dashboard page must be loaded again after
 a restart of the node, lists in the settings are combined by position, two nodes should not add
-each other as peers, and a settings file from a version that was removed before the upgrade must be
-reduced by hand. The limits of the protocol concern the `uuid` of a
+each other as peers, all nodes of a network must be updated to 6.0.0 together, and a settings file
+from a version that was removed before the upgrade must be reduced by hand. The limits of the protocol concern the `uuid` of a
 message, which is checked too broadly, kept too briefly and the same on the whole path, and the lack
 of limits per address. The technical debt consists of the unfinished Azure key source, code of
-the node that only the tests use, an outdated database package, the deprecated `Pull` and `Cleanup`,
-and the parts that are still checked by hand.
+the node that only the tests use, the deprecated `Pull`, `Cleanup` and `RouteMessage`, and the
+parts that are still checked by hand.

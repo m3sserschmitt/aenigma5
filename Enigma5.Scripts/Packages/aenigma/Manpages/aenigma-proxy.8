@@ -1,4 +1,4 @@
-.TH AENIGMA-PROXY 8 "2026-10-22" "aenigma 5.1.1" "Aenigma Administration Scripts"
+.TH AENIGMA-PROXY 8 "2026-12-06" "aenigma 6.0.0" "Aenigma Administration Scripts"
 .SH NAME
 aenigma-proxy \- configure an Apache reverse proxy virtual host for
 an Aenigma application
@@ -19,7 +19,7 @@ an Aenigma application
 .B \-h
 .SH DESCRIPTION
 .B aenigma-proxy
-installs and configures Apache HTTP Server, if not already present,
+installs (or updates) and configures Apache HTTP Server
 as a reverse proxy in front of a locally running ASP.NET
 application, including WebSocket (SignalR) passthrough.
 .PP
@@ -29,7 +29,11 @@ Installs the
 .B apache2
 package via
 .B apt
-if not already present.
+(it runs
+.B apt-get update
+and
+.B apt-get install
+on every run, so it needs access to the package archive each time).
 .IP \(bu 2
 Enables the Apache modules
 .BR rewrite ,
@@ -172,7 +176,7 @@ and
 Optional.
 .TP
 .B \-h
-Display a usage summary and exit.
+Display a usage summary and exit with status 1.
 .SH EXIT STATUS
 .TP
 .B 0
@@ -185,8 +189,14 @@ port of
 is used by another program (nothing was changed), or the Apache
 configuration did not pass
 .B apache2ctl configtest
-(the changes of the run were taken back), or Apache could not be
-restarted.
+(the changes of the run were taken back).
+.PP
+Any other command that fails, for example
+.B apt-get
+or
+.B systemctl restart apache2
+when Apache cannot be restarted, ends the script with that command's exit
+status.
 .SH FILES
 .TP
 .IR /etc/apache2/sites-available/ DOMAIN .conf

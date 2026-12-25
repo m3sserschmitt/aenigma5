@@ -1,4 +1,4 @@
-.TH AENIGMA-STANDARD-SETUP 8 "2026-08-17" "aenigma 5.1.1" "Aenigma Administration Scripts"
+.TH AENIGMA-STANDARD-SETUP 8 "2026-08-17" "aenigma 6.0.0" "Aenigma Administration Scripts"
 .SH NAME
 aenigma-standard-setup \- one-time initialization of the standard aenigma onion services
 .SH SYNOPSIS
@@ -15,14 +15,40 @@ backend. Each is provisioned by invoking
 with fixed, opinionated defaults for local address, onion port, and
 (for the dashboard) client authorization.
 .PP
-This script assumes the underlying packages and their base configuration
-have already been installed and completed independently; it does not
-install or configure Tor, DNS, VPN, or any other subsystem itself beyond
-invoking
+Besides the two onion services, the script prepares what a standard node
+needs to run:
+.IP \(bu 2
+creates the system user
+.BR aenigma ,
+if it is missing;
+.IP \(bu 2
+creates
+.I /var/log/aenigma
+(mode 750),
+.IR /var/lib/aenigma ,
+.IR /var/lib/aenigma/db ,
+.I /srv/aenigma
+and
+.I /srv/aenigma/uploads
+(mode 700), all owned by
+.BR aenigma ;
+.IP \(bu 2
+creates an empty
+.I /var/lib/aenigma/private-key.pem
+(mode 600, owned by
+.BR aenigma ),
+if it is missing, so that the node creates its key at its next start;
+.IP \(bu 2
+runs
+.BR aenigma-start (8),
+which enables and restarts the node, if any of these steps changed
+something.
+.PP
+Each step is skipped if it was done before, so the script can run at
+every boot.
 .BR aenigma-tor (8)
-for these two specific services. It is intentionally narrow in scope, not
-a full-system provisioning entry point, though it may grow to cover
-additional one-time initialization steps in the future.
+installs Tor if it is missing; the script does not set up DNS, a VPN or
+any other subsystem.
 .PP
 .B aenigma-standard-setup
 must be run as root, since
@@ -41,9 +67,15 @@ Success, or nothing needed to be done because both services were already
 fully provisioned.
 .TP
 .B 1
-Not invoked as root, or one of the underlying
+Not invoked as root.
+.PP
+If a command the script runs fails, for example
 .BR aenigma-tor (8)
-invocations failed.
+or
+.BR aenigma-start (8),
+the script stops at once (it runs with
+.BR "set -e" )
+and exits with that command's own status.
 .SH FILES
 .TP
 .IB /var/lib/tor/aenigma/hostname
@@ -95,4 +127,4 @@ authorized clients rather than referenced by the application itself.
 .BR aenigma-tor-auth (8),
 .BR aenigma-config (8)
 .SH AUTHOR
-Romulus-Emanuel Ruja <romulus.rujas@aenigma.ro>
+Romulus-Emanuel Ruja <romulus.ruja@aenigma.ro>

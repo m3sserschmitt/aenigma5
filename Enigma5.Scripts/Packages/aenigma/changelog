@@ -1,3 +1,97 @@
+aenigma (6.0.0) unstable; urgency=medium
+
+  [ Romulus Ruja ]
+  * Breaking: the network bridge no longer works with nodes of earlier
+    versions; it uses RouteMessage2, Pull2 and Cleanup2 without the
+    fallbacks for older peers. Update all nodes of a network together.
+    Clients keep the hub methods of the first generation; RouteMessage is
+    marked as obsolete.
+  * New hub method RouteMessage2 takes up to 20 messages, each with its
+    own uuid, and answers for each message whether it was taken. A relay
+    sends several messages in one call, and a client can repeat a call
+    after a lost answer without its messages being stored twice.
+  * Cleanup2 takes an optional list of up to 20 uuids: only those of the
+    pulled messages are confirmed. Without it, Cleanup2 confirms as
+    before.
+  * Stored messages are delivered through a queue per connection. A
+    neighbor gets pages of up to 20 messages, with 4 pages in flight, and
+    each message the neighbor takes is marked as delivered; a client gets
+    one message per call. The queue keeps only the ids of the messages and
+    reads their content just before sending, leaving out what has been
+    confirmed in the meantime, so it holds up to 100,000 messages for a
+    neighbor and 200 for a client.
+  * The bridge synchronizes page by page, in both directions of a link at
+    the same time, and confirms each page by the uuids of the messages
+    the other side has taken; a refused message stays pending and the
+    synchronization goes on with the next page. On the connection of a
+    neighbor, Pull2 returns only messages older than any in that
+    connection's queue, so a message is normally not sent both by the
+    queue and by the synchronization; in the rare cases where it is, the
+    peer recognizes it by its uuid.
+  * Every call of the network bridge has a time limit of 90 seconds, and
+    at most 20 calls are in flight on one connection, 4 of them kept for
+    the bridge's own calls. A connection that breaks under load can no
+    longer stop the bridge until the node is restarted; a vector is
+    stopped only when it has lost a connection. The connection to the
+    node's own control endpoint is disposed after every run of the bridge.
+  * Stateful reconnect is removed: the hub no longer allows it and the
+    bridge no longer asks for it. Under load, its buffer made the hub
+    abort connections.
+  * The bridge connects to a peer over Tor with WebSockets, and falls
+    back to long polling only if no WebSocket can be opened.
+  * The bridge's SignalR connections log through the node's logging, with
+    its levels, so a transport that fails or falls back shows in the
+    node's log.
+  * A node notices that a peer it connected to has locked its key: every
+    run of the bridge checks the peer's vertex again, as at sign-in, and
+    stops the connection when the vertex is no longer signed. The node
+    then stops listing the locked peer as a neighbor, so the network map
+    no longer leads clients through it.
+  * The byte copies of a passphrase (UTF-8 and zero-terminated) are kept
+    in pinned buffers, which the garbage collector never moves, and
+    cleared after use. A new key's passphrase reaches
+    openssl without passing through a StreamWriter, whose buffers kept it,
+    and the wrapper adds the zero byte that libaenigma reads a passphrase
+    up to.
+  * libaenigma 7.2.0. Onion layers are removed with UnsealOnionEx, which
+    checks the onion's exact length in the library. The bool results of
+    the library (signature checks among them) are read as one byte, as
+    the library returns them; before, they were read as four bytes.
+  * With the Keyboard or Azure passphrase source, an empty passphrase (for
+    example Enter pressed at once) no longer creates a new key without
+    encryption: the node stays locked and logs a warning. An existing key
+    is used as before.
+  * A new key is no longer created with a passphrase that the kernel
+    keyring cannot hold (more than 256 bytes in UTF-8): before, such a
+    key was written encrypted and could never be unlocked.
+  * The network bridge job is registered at every start, also on a node
+    that starts locked, so that a key unlocked from outside the node (for
+    example with aenigma-unlock-key) is noticed within five minutes.
+  * Every blacklist that matches an endpoint applies, and their rules are
+    combined; before, only the first one was used and a second list for
+    the same endpoint had no effect.
+  * A blacklist endpoint of [::] now stands for every address, as 0.0.0.0
+    does; before, it never matched, and with the public endpoint bound to
+    [::] the dashboard and TriggerBroadcast were open on it. At startup,
+    the node warns about a blacklist on a port it does not listen on, and
+    about one that covers only part of the node's endpoint on its port.
+  * aenigma-proxy writes one site per domain, in
+    /etc/apache2/sites-available/DOMAIN.conf, with the logs
+    DOMAIN-error.log and DOMAIN-access.log, and checks that the domain is
+    a plain host name. -b takes an IPv4 address or * with an optional
+    port (for example 10.8.0.1:8443; 80 by default), and -c 1 records the
+    port in Hostname when it is not 80. The site serves
+    /.well-known/acme-challenge/ from /var/www/html, so that certbot can
+    answer Let's Encrypt challenges, and no longer has a ProxyPass that
+    Apache never reached. -m sets how many clients Apache serves at once,
+    1024 by default instead of Debian's 150: each WebSocket holds one
+    worker. The script stops without changes when another program uses
+    the port, and checks the whole configuration before restarting, so a
+    configuration that does not pass never stops a running Apache. A
+    site written by an earlier version, aenigma.conf, is left as it is.
+
+ -- Romulus-Emanuel Ruja <romulus.ruja@aenigma.ro>  Wed, 25 Nov 2026 16:37:47 +0200
+
 aenigma (5.1.1) unstable; urgency=medium
 
   [ Romulus Ruja ]
