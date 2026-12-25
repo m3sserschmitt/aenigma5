@@ -28,6 +28,9 @@ internal static partial class Native
 {
     private static readonly List<string> Libs = [App.Common.Constants.Libaenigma];
 
+    // libaenigma's bool is the one-byte C++ bool, so functions that return it are marshalled as U1: as a four-byte
+    // Win32 BOOL, the bytes above the result would be read as well, and a false result could be read as true.
+
     static Native()
     {
         NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, ImportResolver);
@@ -40,7 +43,7 @@ internal static partial class Native
     : IntPtr.Zero;
 
     [LibraryImport(App.Common.Constants.Libaenigma)]
-    [return: MarshalAs(UnmanagedType.Bool)]
+    [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool SetMasterPassphraseName([MarshalAs(UnmanagedType.LPStr)] string name);
 
     [LibraryImport(App.Common.Constants.Libaenigma)]
@@ -56,7 +59,7 @@ internal static partial class Native
     internal static partial int CreatePersistentMasterPassphrase([In] byte[] passphrase);
 
     [LibraryImport(App.Common.Constants.Libaenigma)]
-    [return: MarshalAs(UnmanagedType.Bool)]
+    [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool RemoveMasterPassphrase();
 
     [LibraryImport(App.Common.Constants.Libaenigma)]
@@ -64,9 +67,6 @@ internal static partial class Native
 
     [LibraryImport(App.Common.Constants.Libaenigma)]
     internal static partial int GetAddressSize();
-
-    [LibraryImport(App.Common.Constants.Libaenigma)]
-    internal static partial uint DecodeOnionSize([In] byte[] onion);
 
     [LibraryImport(App.Common.Constants.Libaenigma)]
     internal static partial int GetEnvelopeSize(uint plaintextLen, [MarshalAs(UnmanagedType.LPStr)] string publicKey);
@@ -102,9 +102,10 @@ internal static partial class Native
     internal static partial IntPtr Run(IntPtr ctx, [In] byte[] inData, uint inLen, out int outLen);
 
     [LibraryImport(App.Common.Constants.Libaenigma)]
-    [return: MarshalAs(UnmanagedType.Bool)]
+    [return: MarshalAs(UnmanagedType.U1)]
     internal static partial bool RunVerification(IntPtr ctx, [In] byte[] ciphertext, uint ciphertextLen);
 
+    // onionLen must be the onion's exact length: libaenigma refuses truncated, padded or forged onions (7.2).
     [LibraryImport(App.Common.Constants.Libaenigma)]
-    internal static partial IntPtr UnsealOnion(IntPtr ctx, [In] byte[] onion, out int outLen);
+    internal static partial IntPtr UnsealOnionEx(IntPtr ctx, [In] byte[] onion, uint onionLen, out int outLen);
 }

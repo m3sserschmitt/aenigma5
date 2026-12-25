@@ -260,5 +260,22 @@ public class SealProviderTests
         Assert.False(unsealer.UnsealOnion(oneByteMore, ref next, ref content));
     }
 
+    // The 2-byte big-endian size header claims one byte less than the onion holds.
+    [Fact]
+    public void UnsealOnion_refuses_an_onion_whose_size_header_was_changed()
+    {
+        using var unsealer = SealProvider.Factory.CreateUnsealer(TestKeys.PrivateKey1, TestKeys.PublicKey1, Passphrase(TestKeys.Passphrase));
+        var forged = Convert.FromBase64String((string)new OnionUnsealerData().First()[0]!);
+        var size = (forged[0] << 8 | forged[1]) - 1;
+        forged[0] = (byte)(size >> 8);
+        forged[1] = (byte)size;
+        string? next = null;
+        byte[]? content = null;
+
+        Assert.False(unsealer.UnsealOnion(Convert.ToBase64String(forged), ref next, ref content));
+        Assert.Null(next);
+        Assert.Null(content);
+    }
+
     #endregion
 }

@@ -77,18 +77,6 @@ public sealed class SealProvider :
     public byte[]? Unseal(byte[] ciphertext)
     => _envelopeOverhead >= 0 && ciphertext.Length > _envelopeOverhead ? Execute(ciphertext, Native.Run) : null;
 
-    private bool IsWellFormedOnion(byte[] onion)
-    {
-        if (_envelopeOverhead < 0 || onion.Length < Constants.OnionLengthBytes)
-        {
-            return false;
-        }
-
-        long envelopeSize = Native.DecodeOnionSize(onion);
-        return envelopeSize == onion.Length - Constants.OnionLengthBytes
-            && envelopeSize - _envelopeOverhead >= Constants.AddressSize;
-    }
-
     public bool UnsealOnion(string onion, ref string? next, ref byte[]? content)
     {
         if (_ctx.IsNull || string.IsNullOrWhiteSpace(onion))
@@ -100,12 +88,9 @@ public sealed class SealProvider :
         {
             var decodedOnion = Convert.FromBase64String(onion);
 
-            if (decodedOnion is null || !IsWellFormedOnion(decodedOnion))
-            {
-                return false;
-            }
-
-            var data = Native.UnsealOnion(_ctx, decodedOnion, out var outLen);
+            // libaenigma checks that the onion's size header matches its exact length. The opened layer is the sender's
+            // to fill, so it must still be checked to hold the next address.
+            var data = Native.UnsealOnionEx(_ctx, decodedOnion, (uint)decodedOnion.Length, out var outLen);
 
             if (data == IntPtr.Zero || outLen < Constants.AddressSize)
             {
