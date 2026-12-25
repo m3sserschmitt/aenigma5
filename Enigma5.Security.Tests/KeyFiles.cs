@@ -32,19 +32,23 @@ internal sealed class KeyFiles : IDisposable
 
     public string PublicKeyPath => _folder.File("public-key.pem");
 
+    // The source of the passphrase; the default (Dashboard) when null.
+    public string? PassphraseSource { get; init; }
+
     // The passphrase is kept only for the life of the process, in a keyring of the test run.
     public IConfiguration Configuration => TestConfiguration.Create(
         ("PrivateKeyPath", PrivateKeyPath),
         ("PublicKeyPath", PublicKeyPath),
         ("PassphrasePersistence", "Ephemeral"),
+        ("PassphraseSource", PassphraseSource),
         ("Hostname", "https://node.example.com"),
         ("OnionService", "http://example.onion"));
 
-    public static KeyFiles Empty() => new();
+    public static KeyFiles Empty(string? passphraseSource = null) => new() { PassphraseSource = passphraseSource };
 
-    public static KeyFiles For(string privateKey)
+    public static KeyFiles For(string privateKey, string? passphraseSource = null)
     {
-        var files = new KeyFiles();
+        var files = new KeyFiles { PassphraseSource = passphraseSource };
         File.WriteAllText(files.PrivateKeyPath, privateKey);
         File.WriteAllText(files.PublicKeyPath, TestKeys.PublicKeyOf(privateKey));
         return files;

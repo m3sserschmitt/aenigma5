@@ -149,6 +149,16 @@ public sealed class CertificateManager(
             {
                 return false;
             }
+            // Only the dashboard source creates a key without encryption on purpose. An empty answer from the
+            // console or the vault (for example Enter pressed at once) does not, so no new key is created then;
+            // an existing key is used as before.
+            if (passphraseChars.Length == 0
+                && _configuration.GetPassphraseSource() != PassphraseSource.Dashboard
+                && IsPrivateKeyMissing())
+            {
+                _logger.LogWarning("The passphrase source {Source} gave an empty passphrase, and there is no private key yet: no key is created without encryption.", _configuration.GetPassphraseSource());
+                return false;
+            }
             var passphraseBytes = SecretBuffers.Utf8(passphraseChars);
             try
             {
@@ -176,6 +186,12 @@ public sealed class CertificateManager(
             _logger.LogError(ex, "Exception encountered while setting up master passphrase.");
             return false;
         }
+    }
+
+    private bool IsPrivateKeyMissing()
+    {
+        var privateKeyPath = _keysProvider.PrivateKeyPath;
+        return string.IsNullOrWhiteSpace(privateKeyPath) || new FileInfo(privateKeyPath) is { Exists: false } or { Length: 0 };
     }
 
     public async Task<bool> GenerateKeysAsync(char[] passphrase)

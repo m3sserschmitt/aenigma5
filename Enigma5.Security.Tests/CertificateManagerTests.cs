@@ -233,6 +233,32 @@ public sealed class CertificateManagerTests : IDisposable
         Assert.True(await manager.CanSignAsync());
     }
 
+    // An empty answer from the console (Enter pressed at once) or the vault must not create a key without encryption.
+    [Theory]
+    [InlineData("Keyboard")]
+    [InlineData("Azure")]
+    public async Task Setup_with_an_empty_passphrase_from_the_console_or_the_vault_creates_no_key(string source)
+    {
+        var files = KeyFiles.Empty(source);
+        var manager = Manager(files);
+
+        Assert.False(await manager.SetupAsync([]));
+
+        Assert.False(File.Exists(files.PrivateKeyPath) && new FileInfo(files.PrivateKeyPath).Length > 0);
+        Assert.False(await manager.CanSignAsync());
+    }
+
+    // An existing key without encryption needs no passphrase, whatever the source.
+    [Fact]
+    public async Task Setup_with_an_empty_passphrase_from_the_console_uses_an_existing_plain_key()
+    {
+        var manager = Manager(KeyFiles.For(TestKeys.PrivateKey3, "Keyboard"));
+
+        Assert.True(await manager.SetupAsync([]));
+
+        Assert.True(await manager.CanSignAsync());
+    }
+
     [Fact]
     public async Task Setup_treats_an_empty_key_file_as_missing_and_writes_the_new_key_into_it()
     {
