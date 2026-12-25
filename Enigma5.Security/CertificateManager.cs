@@ -149,7 +149,7 @@ public sealed class CertificateManager(
             {
                 return false;
             }
-            var passphraseBytes = Encoding.UTF8.GetBytes(passphraseChars);
+            var passphraseBytes = SecretBuffers.Utf8(passphraseChars);
             try
             {
                 if (passphraseChars.Length == 0)

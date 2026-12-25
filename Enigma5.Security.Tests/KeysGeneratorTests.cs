@@ -58,11 +58,26 @@ public class KeysGeneratorTests
         Assert.True(await KeysGenerator.ExportPublicKey(files.PrivateKeyPath, files.PublicKeyPath, passphrase, _logger));
 
         Assert.Contains("ENCRYPTED", File.ReadAllText(files.PrivateKeyPath));
-        using var signer = SealProvider.Factory.CreateSignerFromFile(files.PrivateKeyPath, [.. "a test passphrase\0"u8]);
+        using var signer = SealProvider.Factory.CreateSignerFromFile(files.PrivateKeyPath, [.. "a test passphrase"u8]);
         using var verifier = SealProvider.Factory.CreateVerifier(File.ReadAllText(files.PublicKeyPath));
         var signed = signer.Sign([1, 2, 3]);
         Assert.NotNull(signed);
         Assert.True(verifier.Verify(signed));
+    }
+
+    // The passphrase reaches openssl as UTF-8 bytes, the same bytes the node later gives the keyring.
+    [Fact]
+    public async Task A_key_with_a_non_ascii_passphrase_can_be_used_with_the_utf8_bytes_of_that_passphrase()
+    {
+        using var files = KeyFiles.Empty();
+        const string text = "pässwörd ✓ ключ";
+
+        Assert.True(await KeysGenerator.Generate(files.PrivateKeyPath, [.. text], KeySize, _logger));
+        Assert.True(await KeysGenerator.ExportPublicKey(files.PrivateKeyPath, files.PublicKeyPath, [.. text], _logger));
+
+        using var signer = SealProvider.Factory.CreateSignerFromFile(files.PrivateKeyPath, System.Text.Encoding.UTF8.GetBytes(text));
+        using var verifier = SealProvider.Factory.CreateVerifier(File.ReadAllText(files.PublicKeyPath));
+        Assert.True(verifier.Verify(signer.Sign([1, 2, 3])!));
     }
 
     [Fact]

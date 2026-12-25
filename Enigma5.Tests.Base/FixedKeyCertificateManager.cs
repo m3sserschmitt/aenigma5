@@ -43,7 +43,7 @@ public sealed class FixedKeyCertificateManager(string privateKey, string? passph
 
     public string Address => CertificateHelper.GetHexAddressFromPublicKey(_publicKey);
 
-    private byte[]? Passphrase => Locked || string.IsNullOrEmpty(passphrase) ? null : Encoding.UTF8.GetBytes(passphrase + "\0");
+    private byte[]? Passphrase => Locked || string.IsNullOrEmpty(passphrase) ? null : Encoding.UTF8.GetBytes(passphrase);
 
     public Task<string?> GetPublicKeyAsync() => Task.FromResult<string?>(_publicKey);
 

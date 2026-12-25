@@ -36,7 +36,7 @@ public static class TestVertices
         var publicKey = TestKeys.PublicKeyOf(privateKey);
         var content = new Content(CertificateHelper.GetHexAddressFromPublicKey(publicKey), null, DateTimeOffset.UtcNow, neighbors.Order(), null);
         var encrypted = privateKey == TestKeys.PrivateKey1 || privateKey == TestKeys.PrivateKey2;
-        using var signer = SealProvider.Factory.CreateSigner(privateKey, encrypted ? Encoding.UTF8.GetBytes(TestKeys.Passphrase + "\0") : null);
+        using var signer = SealProvider.Factory.CreateSigner(privateKey, encrypted ? Encoding.UTF8.GetBytes(TestKeys.Passphrase) : null);
         var signed = signer.Sign(Encoding.ASCII.GetBytes(content.CanonicallySerialize())) ?? throw new InvalidOperationException("The test key could not sign.");
         return new VertexBroadcastRequestDto(publicKey, Convert.ToBase64String(signed));
     }

@@ -35,7 +35,7 @@ public class OnionParserTests
     {
         var certificateManager = Substitute.For<ICertificateManager>();
         certificateManager.CreateUnsealerAsync().Returns(_ => SealProvider.Factory.CreateUnsealer(
-            key, TestKeys.PublicKeyOf(key), passphrase is null ? null : Encoding.UTF8.GetBytes(passphrase + "\0")));
+            key, TestKeys.PublicKeyOf(key), passphrase is null ? null : Encoding.UTF8.GetBytes(passphrase)));
         var parser = new OnionParser(certificateManager);
 
         var result = await parser.ParseAsync(onion);
@@ -64,7 +64,7 @@ public class OnionParserTests
         var (onion, key, passphrase) = ((string)row[0]!, (string)row[1]!, (string?)row[2]);
         var certificateManager = Substitute.For<ICertificateManager>();
         certificateManager.CreateUnsealerAsync().Returns(_ => SealProvider.Factory.CreateUnsealer(
-            key, TestKeys.PublicKeyOf(key), passphrase is null ? null : Encoding.UTF8.GetBytes(passphrase + "\0")));
+            key, TestKeys.PublicKeyOf(key), passphrase is null ? null : Encoding.UTF8.GetBytes(passphrase)));
         var parser = new OnionParser(certificateManager);
 
         Assert.True(await parser.ParseAsync(onion));

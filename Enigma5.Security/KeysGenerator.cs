@@ -18,6 +18,7 @@
     along with Aenigma.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+using Enigma5.App.Common.Utils;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 
@@ -73,8 +74,18 @@ public static class KeysGenerator
                 return false;
             }
             var errorOutput = process.StandardError.ReadToEndAsync();
-            await process.StandardInput.WriteAsync(passphrase);
-            await process.StandardInput.FlushAsync();
+            // Written as bytes to the pipe itself: the StreamWriter of StandardInput would keep the passphrase in its
+            // own buffers, which are never cleared.
+            var passphraseBytes = SecretBuffers.Utf8(passphrase);
+            try
+            {
+                await process.StandardInput.BaseStream.WriteAsync(passphraseBytes);
+                await process.StandardInput.BaseStream.FlushAsync();
+            }
+            finally
+            {
+                Array.Clear(passphraseBytes);
+            }
             process.StandardInput.Close();
             await process.WaitForExitAsync();
             if (process.ExitCode != 0)

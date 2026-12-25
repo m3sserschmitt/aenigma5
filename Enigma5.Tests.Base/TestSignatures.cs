@@ -29,7 +29,7 @@ public static class TestSignatures
     public static string SignChallenge(string privateKey, string challenge)
     {
         var encrypted = privateKey == TestKeys.PrivateKey1 || privateKey == TestKeys.PrivateKey2;
-        using var signer = SealProvider.Factory.CreateSigner(privateKey, encrypted ? Encoding.UTF8.GetBytes(TestKeys.Passphrase + "\0") : null);
+        using var signer = SealProvider.Factory.CreateSigner(privateKey, encrypted ? Encoding.UTF8.GetBytes(TestKeys.Passphrase) : null);
         return Convert.ToBase64String(signer.Sign(Convert.FromBase64String(challenge)) ?? throw new InvalidOperationException("The test key could not sign."));
     }
 }

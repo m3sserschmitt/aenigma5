@@ -31,7 +31,7 @@ public class SealProviderTests
 
     // The native library reads a passphrase as text that ends with a zero byte. A key without passphrase gets none.
     private static byte[]? Passphrase(string? passphrase)
-    => string.IsNullOrEmpty(passphrase) ? null : Encoding.UTF8.GetBytes(passphrase + "\0");
+    => string.IsNullOrEmpty(passphrase) ? null : Encoding.UTF8.GetBytes(passphrase);
 
     #region Stored data
 
@@ -151,6 +151,20 @@ public class SealProviderTests
 
         Assert.Null(signer.Sign(Plaintext));
         Assert.Null(unsealer.Unseal(sealer.Seal(Plaintext)!));
+    }
+
+    // The wrapper adds the zero byte libaenigma reads up to, in its own copy; the caller's array is left as it is.
+    [Fact]
+    public void A_passphrase_is_given_without_a_zero_byte_and_the_callers_array_is_not_changed()
+    {
+        var passphrase = Encoding.UTF8.GetBytes(TestKeys.Passphrase);
+        var before = passphrase.ToArray();
+
+        using var signer = SealProvider.Factory.CreateSigner(TestKeys.PrivateKey1, passphrase);
+        using var verifier = SealProvider.Factory.CreateVerifier(TestKeys.PublicKey1);
+
+        Assert.True(verifier.Verify(signer.Sign([1, 2, 3])!));
+        Assert.Equal(before, passphrase);
     }
 
     [Fact]
